@@ -1,0 +1,9 @@
+# Production readiness
+
+This project is **not production-ready**. M1.1.1 adds an internal owner ID to documents and chunks and scopes document listing, analysis, retrieval, and deletion by that owner. The current identity provider is intentionally development-only: `X-Development-User` selects the owner while `ENVIRONMENT=development`, and identity-dependent routes fail closed with `503` otherwise. This header is user-controlled and is not authentication or authorization for real users. Before any shared deployment, replace the dependency with a verified authenticated identity and enforce authorization at the durable repository/index boundary.
+
+Uploads now have a configurable `MAX_UPLOAD_SIZE_MB` file-size ceiling (default 10 MiB), bounded route-level reads, extension and content/package checks for PDF/DOCX/TXT, strict UTF-8 validation, and controlled errors for empty or malformed inputs. This does not impose a network-level request-body limit before Starlette parses/spools multipart data. Parser process isolation, page/expanded-archive/extracted-text limits, malware scanning, and parser resource/time limits remain unimplemented.
+
+Also not yet implemented: durable object storage, encrypted persistence, semantic embeddings/FAISS, provider adapters, rate limiting, durable job processing, audit logs, monitoring, and deletion verification. Consent, retention, backups, data deletion guarantees, and third-party data-transfer policy still require owner/legal review before real resume data is used.
+
+Proposed deployment is a static frontend plus a private FastAPI service, object storage for short-lived uploads, a managed metadata store, IAM roles for Bedrock, and centralized structured logs. Secrets should use a managed secret store. Any deployment plan must be costed and reviewed before provisioning resources.

@@ -1,0 +1,16 @@
+:root { color: #e8edf5; background: #0d1320; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+main { max-width: 1080px; margin: 0 auto; padding: 8rem 2rem 3rem; }
+header { max-width: 700px; margin-bottom: 4rem; }
+.eyebrow { color: #77e0c3; letter-spacing: .18em; font-size: .75rem; font-weight: 700; }
+h1 { font-size: clamp(2.5rem, 7vw, 5.5rem); line-height: .98; letter-spacing: -.06em; margin: 1.2rem 0; }
+h2 { margin: 1.5rem 0 .5rem; } p { color: #9eacc2; line-height: 1.6; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; }
+.card, .status { background: #151e2f; border: 1px solid #26344c; border-radius: 1.25rem; padding: 2rem; }
+.card { min-height: 250px; cursor: pointer; transition: border-color .2s, transform .2s; }
+.card:hover { border-color: #77e0c3; transform: translateY(-2px); }
+.icon { color: #77e0c3; font-weight: 700; }
+input { margin-top: 2rem; max-width: 100%; color: #9eacc2; }
+.status { margin-top: 1.25rem; } footer { color: #687890; font-size: .8rem; margin-top: 3rem; }
+@media (max-width: 700px) { main { padding: 4rem 1rem 2rem; } .grid { grid-template-columns: 1fr; } }

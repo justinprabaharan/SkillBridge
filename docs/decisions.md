@@ -1,0 +1,11 @@
+# Engineering decisions
+
+- **Provider abstraction:** the application defaults to a local mock because AWS CLI and Bedrock access were unavailable during the repository audit. No credentials or model IDs are hardcoded.
+- **Evidence first:** API responses include source chunk identifiers and quotes. Unsupported claims should be represented as uncertainty, not inferred facts.
+- **No hiring decisions:** the product is explicitly candidate-facing preparation software.
+- **Simple foundation:** deterministic lexical retrieval keeps tests and local development independent of paid APIs and native FAISS availability. This is a baseline, not the final semantic retrieval design.
+- **Development identity only:** documents and chunks carry an internal `owner_id`; list, analysis, retrieval, and delete operations filter by it. The `get_current_owner_id` FastAPI dependency uses `X-Development-User` only in development and fails closed in other environments. This avoids inventing production authentication in this milestone while keeping a replaceable identity seam. The header is spoofable and must not be used as a security control for shared or production deployments; later authentication must supply a verified principal and the same owner scope must be enforced by durable storage and indexes.
+- **Bounded uploads without a new dependency:** the configured `MAX_UPLOAD_SIZE_MB` (default 10 MiB, minimum 1 MiB) is enforced by reading at most the limit plus one byte. Supported extensions are PDF, DOCX, and TXT; content signatures/package structure and UTF-8 are checked, and empty/malformed/encrypted documents are rejected with controlled client errors. A network-level multipart body limit and parser sandbox are deferred because `UploadFile` is parsed/spooled before endpoint code runs.
+- **Git ignore hygiene:** environment/credential files, Python and frontend caches/dependencies, build artifacts, and generated files are excluded. The initial Git commit contains only `.gitattributes`; the application and documentation files remain untracked and were not staged or committed as part of this milestone.
+
+Sections describing personal reflections, measured quality, and production approval require owner review; they are not invented here.

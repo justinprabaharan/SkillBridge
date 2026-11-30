@@ -1,0 +1,170 @@
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import get_settings
+from .identity import get_current_owner_id
+from .ingestion import DocumentValidationError, chunk_text, extract_text
+from .models import (
+    AnalysisResponse,
+    ChatRequest,
+    ChatResponse,
+    Document,
+    DocumentType,
+    Evidence,
+)
+from .store import ChunkStore, extract_candidate_terms
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name, version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+documents: dict[str, Document] = {}
+chunks = ChunkStore()
+
+
+def _validate_upload(upload: UploadFile, data: bytes) -> None:
+    filename = (upload.filename or "").replace("\\", "/")
+    extension = Path(filename).suffix.lower()
+    if extension not in {".pdf", ".docx", ".txt"}:
+        raise HTTPException(status_code=415, detail="Only PDF, DOCX, and TXT files are supported.")
+    if len(data) > settings.max_upload_size_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds the configured size limit.")
+    if not data:
+        raise HTTPException(status_code=422, detail="Uploaded file is empty.")
+
+
+async def _ingest(upload: UploadFile, document_type: DocumentType, owner_id: str) -> Document:
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    data = await upload.read(max_bytes + 1)
+    _validate_upload(upload, data)
+    document_id = str(uuid4())
+    try:
+        pages = extract_text(upload.filename or "", data)
+        document_chunks = chunk_text(pages, document_id, document_type, owner_id=owner_id)
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not document_chunks:
+        raise HTTPException(status_code=422, detail="No readable text was found in the document.")
+    document = Document(
+        id=document_id,
+        owner_id=owner_id,
+        filename=Path((upload.filename or "unnamed").replace("\\", "/")).name or "unnamed",
+        document_type=document_type,
+        content_type=upload.content_type or "application/octet-stream",
+        created_at=datetime.now(timezone.utc),
+        chunks=document_chunks,
+    )
+    documents[document_id] = document
+    chunks.add(document_chunks)
+    return document
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "environment": settings.environment}
+
+
+@app.post("/api/documents/resume", response_model=Document)
+async def upload_resume(
+    file: UploadFile = File(...),
+    owner_id: str = Depends(get_current_owner_id),
+) -> Document:
+    return await _ingest(file, DocumentType.RESUME, owner_id)
+
+
+@app.post("/api/documents/jobs", response_model=Document)
+async def upload_job(
+    file: UploadFile = File(...),
+    owner_id: str = Depends(get_current_owner_id),
+) -> Document:
+    return await _ingest(file, DocumentType.JOB, owner_id)
+
+
+@app.get("/api/documents", response_model=list[Document])
+def list_documents(owner_id: str = Depends(get_current_owner_id)) -> list[Document]:
+    return [document for document in documents.values() if document.owner_id == owner_id]
+
+
+@app.delete("/api/documents/{document_id}", status_code=204)
+def delete_document(
+    document_id: str,
+    owner_id: str = Depends(get_current_owner_id),
+) -> None:
+    document = documents.get(document_id)
+    if not document or document.owner_id != owner_id:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    del documents[document_id]
+    chunks.delete_document(document_id, owner_id)
+
+
+@app.post("/api/analysis/{job_id}", response_model=AnalysisResponse)
+def analyze_job(
+    job_id: str,
+    owner_id: str = Depends(get_current_owner_id),
+) -> AnalysisResponse:
+    job = documents.get(job_id)
+    if not job or job.owner_id != owner_id or job.document_type != DocumentType.JOB:
+        raise HTTPException(status_code=404, detail="Job document not found.")
+    resume_chunks = chunks.search(
+        "skills experience projects technologies",
+        document_type=DocumentType.RESUME,
+        owner_id=owner_id,
+    )
+    job_terms = extract_candidate_terms(" ".join(chunk.text for chunk in job.chunks))
+    resume_terms = extract_candidate_terms(" ".join(chunk.text for chunk in resume_chunks))
+    matching = sorted(job_terms & resume_terms)
+    gaps = sorted(job_terms - resume_terms)[:25]
+    evidence = [
+        Evidence(
+            chunk_id=chunk.id,
+            document_id=chunk.document_id,
+            quote=chunk.text[:300],
+            source=f"{chunk.document_type.value}:{chunk.page_number or 'document'}",
+        )
+        for chunk in resume_chunks[:5]
+    ]
+    return AnalysisResponse(
+        job_id=job_id,
+        matching_skills=matching,
+        skill_gaps=gaps,
+        uncertainty=["Keyword overlap is a baseline signal, not a hiring probability."],
+        evidence=evidence,
+        summary="Baseline analysis completed. Review evidence and configure an LLM provider for richer reasoning.",
+    )
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def chat(
+    request: ChatRequest,
+    owner_id: str = Depends(get_current_owner_id),
+) -> ChatResponse:
+    result = chunks.search(
+        request.question,
+        document_type=DocumentType.RESUME,
+        owner_id=owner_id,
+    )
+    evidence = [
+        Evidence(
+            chunk_id=chunk.id,
+            document_id=chunk.document_id,
+            quote=chunk.text[:300],
+            source=f"{chunk.document_type.value}:{chunk.page_number or 'document'}",
+        )
+        for chunk in result
+    ]
+    if not evidence:
+        return ChatResponse(answer="I could not find supporting resume evidence for that question.", evidence=[])
+    return ChatResponse(
+        answer="I found the following resume evidence. Configure an LLM provider to generate a grounded answer.",
+        evidence=evidence,
+    )
