@@ -1,4 +1,5 @@
 from io import BytesIO
+import struct
 import zipfile
 
 import fitz
@@ -19,10 +20,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(api.app)
 
 
-def make_pdf(text: str) -> bytes:
+def make_pdf(text: str, page_count: int = 1) -> bytes:
     document = fitz.open()
-    page = document.new_page()
-    page.insert_text((72, 72), text)
+    for _ in range(page_count):
+        page = document.new_page()
+        page.insert_text((72, 72), text)
     return document.tobytes()
 
 
@@ -32,6 +34,41 @@ def make_docx(text: str) -> bytes:
     output = BytesIO()
     document.save(output)
     return output.getvalue()
+
+
+def make_docx_archive(entries: dict[str, bytes]) -> bytes:
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return output.getvalue()
+
+
+def underreport_docx_entry_size(content: bytes, entry_name: str, size: int) -> bytes:
+    data = bytearray(content)
+    encoded_name = entry_name.encode("utf-8")
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        info = archive.getinfo(entry_name)
+        local_name_length, _ = struct.unpack_from(
+            "<HH", data, info.header_offset + 26
+        )
+        local_name_start = info.header_offset + 30
+        assert data[local_name_start:local_name_start + local_name_length] == encoded_name
+        struct.pack_into("<I", data, info.header_offset + 22, size)
+
+        cursor = archive.start_dir
+        while data[cursor:cursor + 4] == b"PK\x01\x02":
+            name_length, extra_length, comment_length = struct.unpack_from(
+                "<HHH", data, cursor + 28
+            )
+            name_start = cursor + 46
+            if data[name_start:name_start + name_length] == encoded_name:
+                struct.pack_into("<I", data, cursor + 24, size)
+                break
+            cursor += 46 + name_length + extra_length + comment_length
+        else:
+            raise AssertionError(f"Central directory entry not found: {entry_name}")
+    return bytes(data)
 
 
 @pytest.mark.parametrize(
@@ -71,6 +108,208 @@ def test_oversized_upload_is_rejected(client: TestClient, monkeypatch: pytest.Mo
 
     assert response.status_code == 413
     assert "configured size limit" in response.json()["detail"]
+
+
+def test_excessive_pdf_page_count_is_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api.settings, "max_pdf_pages", 1)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.pdf", make_pdf("Python experience", page_count=2))},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "PDF exceeds the configured page limit of 1."
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("resume.txt", b"x" * 11),
+        ("resume.pdf", make_pdf("Python experience " * 10)),
+        ("resume.docx", make_docx("Python experience " * 10)),
+    ],
+    ids=["txt", "pdf", "docx"],
+)
+def test_excessive_extracted_text_is_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    filename: str,
+    content: bytes,
+) -> None:
+    monkeypatch.setattr(api.settings, "max_extracted_text_chars", 10)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": (filename, content)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Extracted text exceeds the configured limit of 10 characters."
+    )
+
+
+def test_text_at_configured_limit_is_accepted(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = "Python engineer"
+    monkeypatch.setattr(api.settings, "max_extracted_text_chars", len(text))
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.txt", text.encode("utf-8"))},
+    )
+
+    assert response.status_code == 200
+
+
+def test_pdf_at_configured_page_limit_is_accepted(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api.settings, "max_pdf_pages", 2)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.pdf", make_pdf("Python experience", page_count=2))},
+    )
+
+    assert response.status_code == 200
+
+
+def test_docx_expanded_archive_at_configured_limit_is_accepted(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = make_docx("Python engineer")
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        entries = archive.infolist()
+        expanded_size = sum(entry.file_size for entry in entries)
+        largest_entry = max(entry.file_size for entry in entries)
+        entry_count = len(entries)
+    monkeypatch.setattr(api.settings, "max_docx_expanded_size_bytes", expanded_size)
+    monkeypatch.setattr(api.settings, "max_docx_entry_size_bytes", largest_entry)
+    monkeypatch.setattr(api.settings, "max_docx_archive_entries", entry_count)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", content)},
+    )
+
+    assert response.status_code == 200
+
+
+def test_oversized_docx_expanded_archive_is_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = make_docx_archive(
+        {
+            "[Content_Types].xml": b"x" * 80,
+            "word/document.xml": b"x" * 80,
+        }
+    )
+    monkeypatch.setattr(api.settings, "max_docx_expanded_size_bytes", 100)
+    monkeypatch.setattr(api.settings, "max_docx_entry_size_bytes", 100)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", content)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "DOCX archive exceeds the configured expanded-size limit."
+    )
+
+
+def test_docx_inconsistent_entry_size_is_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = make_docx("x" * 10000)
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        expanded_size = sum(entry.file_size for entry in archive.infolist())
+        largest_entry = max(entry.file_size for entry in archive.infolist())
+    content = underreport_docx_entry_size(content, "word/document.xml", 1)
+    monkeypatch.setattr(api.settings, "max_docx_expanded_size_bytes", expanded_size - 1)
+    monkeypatch.setattr(api.settings, "max_docx_entry_size_bytes", largest_entry)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", content)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Invalid or malformed DOCX file."
+
+
+def test_docx_archive_entry_count_is_limited(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entries = {
+        "[Content_Types].xml": b"content",
+        "word/document.xml": b"document",
+        **{f"custom/{index}.xml": b"x" for index in range(3)},
+    }
+    monkeypatch.setattr(api.settings, "max_docx_archive_entries", 4)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", make_docx_archive(entries))},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "DOCX archive exceeds the configured entry-count limit."
+    )
+
+
+def test_docx_individual_entry_size_is_limited(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = make_docx_archive(
+        {
+            "[Content_Types].xml": b"x" * 80,
+            "word/document.xml": b"x" * 20,
+        }
+    )
+    monkeypatch.setattr(api.settings, "max_docx_entry_size_bytes", 50)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", content)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "DOCX archive contains an entry above the configured size limit."
+    )
+
+
+def test_suspicious_docx_archive_path_is_rejected(client: TestClient) -> None:
+    content = make_docx_archive(
+        {
+            "[Content_Types].xml": b"content",
+            "word/document.xml": b"document",
+            "../outside.xml": b"outside",
+        }
+    )
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", content)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "DOCX archive contains suspicious entries."
 
 
 def test_empty_upload_is_rejected(client: TestClient) -> None:
@@ -171,6 +410,12 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
         "owner-two",
         "Python engineer with AWS and healthcare experience",
     )
+    alternate_resume = upload(
+        client,
+        "/api/documents/resume",
+        "owner-two",
+        "Java engineer with Terraform and database experience",
+    )
     job_two = upload(
         client,
         "/api/documents/jobs",
@@ -184,12 +429,14 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
     ).json()
     assert {document["id"] for document in owner_two_documents} == {
         resume_two["id"],
+        alternate_resume["id"],
         job_two["id"],
     }
 
     analysis = client.post(
         f"/api/analysis/{job_two['id']}",
         headers={"X-Development-User": "owner-two"},
+        params={"resume_id": resume_two["id"]},
     )
     assert analysis.status_code == 200
     assert {item["document_id"] for item in analysis.json()["evidence"]} == {resume_two["id"]}
@@ -197,7 +444,11 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
     chat = client.post(
         "/api/chat",
         headers={"X-Development-User": "owner-two"},
-        json={"question": "Python experience"},
+        json={
+            "question": "Python experience",
+            "resume_id": resume_two["id"],
+            "job_id": job_two["id"],
+        },
     )
     assert chat.status_code == 200
     assert {item["document_id"] for item in chat.json()["evidence"]} == {resume_two["id"]}
@@ -205,6 +456,7 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
     assert client.post(
         f"/api/analysis/{job_one['id']}",
         headers={"X-Development-User": "owner-two"},
+        params={"resume_id": resume_two["id"]},
     ).status_code == 404
     assert client.delete(
         f"/api/documents/{resume_one['id']}",
@@ -222,6 +474,7 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
     owner_one_analysis = client.post(
         f"/api/analysis/{job_one['id']}",
         headers={"X-Development-User": "owner-one"},
+        params={"resume_id": resume_one["id"]},
     )
     assert {
         item["document_id"] for item in owner_one_analysis.json()["evidence"]
@@ -234,7 +487,40 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
     assert client.get(
         "/api/documents",
         headers={"X-Development-User": "owner-two"},
-    ).json() == [job_two]
+    ).json() == [alternate_resume, job_two]
+
+
+def test_analysis_requires_owned_resume_and_correct_document_types(client: TestClient) -> None:
+    resume = upload(client, "/api/documents/resume", "owner-one", "Python engineer")
+    job = upload(client, "/api/documents/jobs", "owner-one", "Python developer role")
+    other_resume = upload(client, "/api/documents/resume", "owner-two", "Python engineer")
+    other_job = upload(client, "/api/documents/jobs", "owner-two", "Python developer role")
+
+    headers = {"X-Development-User": "owner-one"}
+    assert client.post(
+        f"/api/analysis/{job['id']}",
+        headers=headers,
+    ).status_code == 422
+    assert client.post(
+        f"/api/analysis/{job['id']}",
+        headers=headers,
+        params={"resume_id": job["id"]},
+    ).status_code == 404
+    assert client.post(
+        f"/api/analysis/{resume['id']}",
+        headers=headers,
+        params={"resume_id": resume["id"]},
+    ).status_code == 404
+    assert client.post(
+        f"/api/analysis/{job['id']}",
+        headers=headers,
+        params={"resume_id": other_resume["id"]},
+    ).status_code == 404
+    assert client.post(
+        f"/api/analysis/{other_job['id']}",
+        headers=headers,
+        params={"resume_id": resume["id"]},
+    ).status_code == 404
 
 
 def test_development_identity_fails_closed_outside_development(

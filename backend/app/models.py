@@ -51,6 +51,7 @@ class AnalysisResponse(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    resume_id: str
     job_id: str | None = None
 
 

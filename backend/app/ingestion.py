@@ -1,7 +1,9 @@
 import re
+import stat
 import zipfile
+import zlib
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .models import Chunk, DocumentType
 
@@ -12,7 +14,87 @@ class DocumentValidationError(ValueError):
     """A supported upload is empty, malformed, or cannot be safely extracted."""
 
 
-def extract_text(filename: str, data: bytes) -> list[tuple[int | None, str]]:
+def _check_text_limit(text: str, max_extracted_text_chars: int) -> None:
+    if len(text) > max_extracted_text_chars:
+        raise DocumentValidationError(
+            f"Extracted text exceeds the configured limit of {max_extracted_text_chars} characters."
+        )
+
+
+def _validate_docx_archive(
+    archive: zipfile.ZipFile,
+    *,
+    max_expanded_size_bytes: int,
+    max_entry_size_bytes: int,
+    max_entries: int,
+) -> None:
+    entries = archive.infolist()
+    if len(entries) > max_entries:
+        raise DocumentValidationError("DOCX archive exceeds the configured entry-count limit.")
+
+    names: set[str] = set()
+    expanded_size = 0
+    for info in entries:
+        name = info.filename
+        path_parts = PurePosixPath(name).parts
+        raw_parts = name.rstrip("/").split("/")
+        if (
+            not name
+            or name.startswith("/")
+            or "\\" in name
+            or any(part in {"", ".", ".."} for part in raw_parts)
+            or (path_parts and ":" in path_parts[0])
+            or name in names
+            or stat.S_ISLNK(info.external_attr >> 16)
+        ):
+            raise DocumentValidationError("DOCX archive contains suspicious entries.")
+        names.add(name)
+
+        if info.flag_bits & 0x1:
+            raise DocumentValidationError("Encrypted DOCX files are not supported.")
+        if info.file_size < 0 or info.compress_size < 0:
+            raise DocumentValidationError("DOCX archive contains invalid entry sizes.")
+        if info.file_size > max_entry_size_bytes:
+            raise DocumentValidationError("DOCX archive contains an entry above the configured size limit.")
+        expanded_size += info.file_size
+        if expanded_size > max_expanded_size_bytes:
+            raise DocumentValidationError("DOCX archive exceeds the configured expanded-size limit.")
+
+    if not {"[Content_Types].xml", "word/document.xml"}.issubset(names):
+        raise DocumentValidationError("File content does not match DOCX format.")
+
+    actual_expanded_size = 0
+    for info in entries:
+        actual_entry_size = 0
+        with archive.open(info) as entry:
+            while True:
+                block = entry.read(64 * 1024)
+                if not block:
+                    break
+                actual_entry_size += len(block)
+                actual_expanded_size += len(block)
+                if actual_entry_size > max_entry_size_bytes:
+                    raise DocumentValidationError(
+                        "DOCX archive contains an entry above the configured size limit."
+                    )
+                if actual_expanded_size > max_expanded_size_bytes:
+                    raise DocumentValidationError(
+                        "DOCX archive exceeds the configured expanded-size limit."
+                    )
+        if actual_entry_size != info.file_size:
+            raise DocumentValidationError("DOCX archive contains inconsistent entry sizes.")
+
+
+def extract_text(
+    filename: str,
+    data: bytes,
+    *,
+    max_pdf_pages: int,
+    max_docx_expanded_size_bytes: int,
+    max_docx_entry_size_bytes: int,
+    max_docx_archive_entries: int,
+    max_extracted_text_chars: int,
+) -> list[tuple[int | None, str]]:
     extension = Path(filename.replace("\\", "/")).suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:
         raise DocumentValidationError("Only PDF, DOCX, and TXT files are supported.")
@@ -20,9 +102,11 @@ def extract_text(filename: str, data: bytes) -> list[tuple[int | None, str]]:
         raise DocumentValidationError("Uploaded file is empty.")
     if extension == ".txt":
         try:
-            return [(None, data.decode("utf-8-sig", errors="strict"))]
+            text = data.decode("utf-8-sig", errors="strict")
         except UnicodeDecodeError as exc:
             raise DocumentValidationError("TXT files must contain valid UTF-8 text.") from exc
+        _check_text_limit(text, max_extracted_text_chars)
+        return [(None, text)]
     if extension == ".pdf":
         try:
             import fitz
@@ -36,7 +120,22 @@ def extract_text(filename: str, data: bytes) -> list[tuple[int | None, str]]:
                     raise DocumentValidationError("Encrypted PDF files are not supported.")
                 if not pdf.page_count:
                     raise DocumentValidationError("PDF contains no pages.")
-                return [(page.number + 1, page.get_text()) for page in pdf]
+                if pdf.page_count > max_pdf_pages:
+                    raise DocumentValidationError(
+                        f"PDF exceeds the configured page limit of {max_pdf_pages}."
+                    )
+                pages: list[tuple[int | None, str]] = []
+                extracted_chars = 0
+                for page in pdf:
+                    text = page.get_text()
+                    extracted_chars += len(text)
+                    if extracted_chars > max_extracted_text_chars:
+                        raise DocumentValidationError(
+                            f"Extracted text exceeds the configured limit of "
+                            f"{max_extracted_text_chars} characters."
+                        )
+                    pages.append((page.number + 1, text))
+                return pages
         except DocumentValidationError:
             raise
         except (RuntimeError, ValueError) as exc:
@@ -49,24 +148,42 @@ def extract_text(filename: str, data: bytes) -> list[tuple[int | None, str]]:
         raise RuntimeError("DOCX support is not installed.") from exc
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
-            names = set(archive.namelist())
-            if not {"[Content_Types].xml", "word/document.xml"}.issubset(names):
-                raise DocumentValidationError("File content does not match DOCX format.")
-            if any(info.flag_bits & 0x1 for info in archive.infolist()):
-                raise DocumentValidationError("Encrypted DOCX files are not supported.")
+            _validate_docx_archive(
+                archive,
+                max_expanded_size_bytes=max_docx_expanded_size_bytes,
+                max_entry_size_bytes=max_docx_entry_size_bytes,
+                max_entries=max_docx_archive_entries,
+            )
         document = DocxDocument(BytesIO(data))
+        text_parts: list[str] = []
+        extracted_chars = 0
+        for paragraph in document.paragraphs:
+            text = paragraph.text
+            extracted_chars += len(text) + (1 if text_parts else 0)
+            if extracted_chars > max_extracted_text_chars:
+                raise DocumentValidationError(
+                    f"Extracted text exceeds the configured limit of "
+                    f"{max_extracted_text_chars} characters."
+                )
+            text_parts.append(text)
     except DocumentValidationError:
         raise
     except (
+        AttributeError,
         KeyError,
         PackageNotFoundError,
         RuntimeError,
+        EOFError,
+        NotImplementedError,
+        OSError,
         ValueError,
         XMLSyntaxError,
         zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
     ) as exc:
         raise DocumentValidationError("Invalid or malformed DOCX file.") from exc
-    return [(None, "\n".join(paragraph.text for paragraph in document.paragraphs))]
+    return [(None, "\n".join(text_parts))]
 
 
 def normalize_text(text: str) -> str:

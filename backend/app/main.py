@@ -49,7 +49,15 @@ async def _ingest(upload: UploadFile, document_type: DocumentType, owner_id: str
     _validate_upload(upload, data)
     document_id = str(uuid4())
     try:
-        pages = extract_text(upload.filename or "", data)
+        pages = extract_text(
+            upload.filename or "",
+            data,
+            max_pdf_pages=settings.max_pdf_pages,
+            max_docx_expanded_size_bytes=settings.max_docx_expanded_size_bytes,
+            max_docx_entry_size_bytes=settings.max_docx_entry_size_bytes,
+            max_docx_archive_entries=settings.max_docx_archive_entries,
+            max_extracted_text_chars=settings.max_extracted_text_chars,
+        )
         document_chunks = chunk_text(pages, document_id, document_type, owner_id=owner_id)
     except DocumentValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -110,15 +118,20 @@ def delete_document(
 @app.post("/api/analysis/{job_id}", response_model=AnalysisResponse)
 def analyze_job(
     job_id: str,
+    resume_id: str,
     owner_id: str = Depends(get_current_owner_id),
 ) -> AnalysisResponse:
     job = documents.get(job_id)
     if not job or job.owner_id != owner_id or job.document_type != DocumentType.JOB:
         raise HTTPException(status_code=404, detail="Job document not found.")
+    resume = documents.get(resume_id)
+    if not resume or resume.owner_id != owner_id or resume.document_type != DocumentType.RESUME:
+        raise HTTPException(status_code=404, detail="Resume document not found.")
     resume_chunks = chunks.search(
         "skills experience projects technologies",
         document_type=DocumentType.RESUME,
         owner_id=owner_id,
+        document_id=resume_id,
     )
     job_terms = extract_candidate_terms(" ".join(chunk.text for chunk in job.chunks))
     resume_terms = extract_candidate_terms(" ".join(chunk.text for chunk in resume_chunks))
@@ -148,10 +161,18 @@ def chat(
     request: ChatRequest,
     owner_id: str = Depends(get_current_owner_id),
 ) -> ChatResponse:
+    resume = documents.get(request.resume_id)
+    if not resume or resume.owner_id != owner_id or resume.document_type != DocumentType.RESUME:
+        raise HTTPException(status_code=404, detail="Resume document not found.")
+    if request.job_id is not None:
+        job = documents.get(request.job_id)
+        if not job or job.owner_id != owner_id or job.document_type != DocumentType.JOB:
+            raise HTTPException(status_code=404, detail="Job document not found.")
     result = chunks.search(
         request.question,
         document_type=DocumentType.RESUME,
         owner_id=owner_id,
+        document_id=request.resume_id,
     )
     evidence = [
         Evidence(

@@ -3,6 +3,18 @@
 **Audit date:** 2026-11-30  
 **Scope:** Repository contents, current backend/frontend implementation, configuration, dependencies, tests, documentation, and Git baseline. This is an architecture and risk assessment, not a production-readiness approval. No application code or AWS services were changed or called.
 
+## Corrected V1 scope
+
+This document is superseded by the current product scope for any section that recommends embeddings, FAISS, RAG, Anthropic, or agents as mandatory M1 work. V1 is a single-resume/single-job analyzer using FastAPI, a React/TypeScript frontend, direct bounded extracted text, Amazon Bedrock Converse, Pydantic-validated structured output, and a deterministic Python match score. Embeddings and vector stores are not implemented by default. RAG, LangChain/LangGraph, agents, tool calling, authentication, durable storage, and multi-resume management remain deferred or future enhancements.
+
+The roadmap is:
+
+- **M1 Foundation:** audit; FastAPI; bounded PDF/DOCX/TXT ingestion; owner/document scoping; mock provider; tests.
+- **M2 Bedrock integration:** boto3 configuration, Converse, structured output, mock/error tests, synthetic-document experiment.
+- **M3 Resume-job intelligence:** skill requirements, match classifications, evidence, weighted deterministic score, gaps, and recommendations.
+- **M4 User experience:** two-document upload, Analyze action, loading/errors, results dashboard, and API integration.
+- **M5 Quality and evaluation:** synthetic data and metrics for extraction, classification, evidence, score consistency, hallucination, latency, and cost.
+
 ## Executive assessment
 
 SkillBridge AI is a useful local prototype with separable ingestion, schemas, retrieval, and provider files, plus a working baseline API and upload UI. It is not yet a genuine LLM or RAG application: the provider abstraction is not wired into the request path, retrieval is lexical, state is process-local, and the analysis/chat responses are deterministic placeholders.
@@ -277,3 +289,11 @@ Do not treat an LLM judge, a passing schema, or a successful API response as pro
 ## Recommendation in one sentence
 
 Preserve the working FastAPI/React foundation and deterministic baseline; first make document access owner-scoped and ingestion bounded, then wire a tested provider contract to Bedrock Converse and a separately evaluated embedding/FAISS adapter, with evidence and schema validation before any real-user pilot.
+
+## M1.1.2 follow-up: resource safeguards and document association
+
+The audit findings above describe the implementation at the time of the audit. M1.1.2 adds configurable limits for PDF page count, DOCX expanded archive size, individual DOCX entry size, DOCX entry count, and extracted text size. DOCX archive metadata is inspected before parsing and archive members are not extracted to disk; over-limit content is rejected rather than truncated. Parser failures covered by the supported PDF/ZIP/DOCX exception handling return validation errors.
+
+Analysis now requires an explicit `resume_id` with the selected job ID. Both documents are checked against the current owner and their expected types, and retrieval is restricted to that one resume. Chat also requires a selected resume and validates an optional job ID, preventing retrieval from combining the owner's unrelated resumes. These checks do not change the development identity into authentication.
+
+There is no parser timeout or hard CPU/memory ceiling. The current API invokes synchronous parsers in-process; a hard deadline and resource enforcement require worker-process or container isolation and deployment controls. Documents and chunks remain in memory only. Deletion removes entries from the in-process document map and chunk store, but is not secure memory erasure and does not cover multipart temporary spooling or future durable storage and backups. Retention and consent decisions remain unapproved owner decisions; no duration or policy is assumed.

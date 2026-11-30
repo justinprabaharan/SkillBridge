@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model_id: str | None = None
     max_upload_size_mb: int = Field(default=10, ge=1)
+    max_pdf_pages: int = Field(default=100, ge=1)
+    max_docx_expanded_size_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
+    max_docx_entry_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    max_docx_archive_entries: int = Field(default=1000, ge=1)
+    max_extracted_text_chars: int = Field(default=1_000_000, ge=1)
     cors_origins: str = "http://localhost:5173"
     data_dir: str = "data"
 

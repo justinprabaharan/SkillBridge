@@ -27,12 +27,14 @@ class ChunkStore:
         document_type: DocumentType | None = None,
         *,
         owner_id: str,
+        document_id: str | None = None,
     ) -> list[Chunk]:
         query_terms = set(re.findall(r"\b\w+\b", query.lower()))
         candidates = [
             chunk for chunk in self._chunks.values()
             if chunk.owner_id == owner_id
             and (document_type is None or chunk.document_type == document_type)
+            and (document_id is None or chunk.document_id == document_id)
         ]
         ranked = sorted(
             candidates,
