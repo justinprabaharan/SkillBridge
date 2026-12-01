@@ -209,7 +209,9 @@ def chunk_text(
         start = 0
         while start < len(text):
             end = min(start + chunk_size, len(text))
-            chunk = text[start:end].strip()
+            raw_chunk = text[start:end]
+            leading = len(raw_chunk) - len(raw_chunk.lstrip())
+            chunk = raw_chunk.strip()
             if chunk:
                 chunks.append(
                     Chunk(
@@ -219,6 +221,8 @@ def chunk_text(
                         document_type=document_type,
                         text=chunk,
                         page_number=page_number,
+                        start_offset=start + leading,
+                        end_offset=start + leading + len(chunk),
                     )
                 )
             if end == len(text):

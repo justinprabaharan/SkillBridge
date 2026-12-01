@@ -1,7 +1,8 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, StringConstraints, model_validator
 
 
 class DocumentType(StrEnum):
@@ -17,6 +18,8 @@ class Chunk(BaseModel):
     text: str
     page_number: int | None = None
     section: str | None = None
+    start_offset: int = Field(default=0, exclude=True)
+    end_offset: int | None = Field(default=None, exclude=True)
 
 
 class Document(BaseModel):
@@ -29,10 +32,6 @@ class Document(BaseModel):
     chunks: list[Chunk] = Field(default_factory=list)
 
 
-class AnalysisRequest(BaseModel):
-    job_id: str
-
-
 class Evidence(BaseModel):
     chunk_id: str
     document_id: str
@@ -40,13 +39,95 @@ class Evidence(BaseModel):
     source: str
 
 
-class AnalysisResponse(BaseModel):
+EvidenceType = Literal["direct", "partial"]
+
+
+class EvidenceReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    document_id: StrictStr = Field(validation_alias="source_document_id")
+    chunk_id: StrictStr
+    start_offset: StrictInt = Field(ge=0)
+    end_offset: StrictInt = Field(gt=0)
+    evidence_type: EvidenceType | None = None
+
+
+NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Importance = Literal["required", "preferred"]
+Classification = Literal["full", "partial", "missing"]
+
+
+class AnalysisModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RequirementAssessment(AnalysisModel):
+    skill: NonEmptyText
+    normalized_skill: NonEmptyText
+    importance: Importance
+    description: NonEmptyText
+    classification: Classification
+    evidence: NonEmptyText | None
+    explanation: NonEmptyText
+    evidence_reference: EvidenceReference | None = Field(default=None, exclude=True)
+    source_document_id: StrictStr | None = Field(default=None, exclude=True)
+    chunk_id: StrictStr | None = Field(default=None, exclude=True)
+    start_offset: StrictInt | None = Field(default=None, exclude=True)
+    end_offset: StrictInt | None = Field(default=None, exclude=True)
+    evidence_type: EvidenceType | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def evidence_matches_classification(self) -> "RequirementAssessment":
+        direct_fields = (
+            self.source_document_id is not None
+            or self.chunk_id is not None
+            or self.start_offset is not None
+            or self.end_offset is not None
+            or self.evidence_type is not None
+        )
+        direct_complete = all((
+            self.source_document_id is not None,
+            self.chunk_id is not None,
+            self.start_offset is not None,
+            self.end_offset is not None,
+        ))
+        if direct_fields and not direct_complete:
+            raise ValueError("Direct evidence references must include all source fields.")
+        if self.evidence_reference is not None and direct_complete:
+            raise ValueError("Use one evidence reference representation.")
+        if self.classification == "missing":
+            if self.evidence is not None or self.evidence_reference is not None or direct_fields:
+                raise ValueError("Missing assessments must have no evidence.")
+            return self
+        if self.evidence is None and self.evidence_reference is None and not direct_complete:
+            raise ValueError("Non-missing assessments require evidence or an evidence reference.")
+        return self
+
+
+class DevelopmentSuggestion(AnalysisModel):
+    skill: NonEmptyText
+    recommendation: NonEmptyText
+    rationale: NonEmptyText
+
+
+class ModelAnalysis(AnalysisModel):
+    requirements: list[RequirementAssessment] = Field(min_length=1)
+    resume_recommendations: list[NonEmptyText]
+    skills_to_develop: list[DevelopmentSuggestion]
+
+
+class ScoredRequirement(RequirementAssessment):
+    weight: float = Field(gt=0, allow_inf_nan=False)
+
+
+class AnalysisResponse(AnalysisModel):
+    resume_id: str
     job_id: str
-    matching_skills: list[str]
-    skill_gaps: list[str]
-    uncertainty: list[str]
-    evidence: list[Evidence]
-    summary: str
+    alignment_score: float = Field(
+        ge=0, le=100, description="Resume-job alignment percentage, not a hiring probability."
+    )
+    requirements: list[ScoredRequirement]
+    resume_recommendations: list[NonEmptyText]
+    skills_to_develop: list[DevelopmentSuggestion]
 
 
 class ChatRequest(BaseModel):

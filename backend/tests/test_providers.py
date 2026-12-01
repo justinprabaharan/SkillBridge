@@ -39,12 +39,15 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Mock:
 def test_converse_payload_and_result(settings: Settings, client: Mock) -> None:
     client.converse.return_value = {
         "output": {"message": {"content": [{"text": "Hello"}, {"text": " world"}]}},
+        "stopReason": "end_turn",
         "usage": {"inputTokens": 12, "outputTokens": 2},
     }
 
     result = build_provider(settings).generate("System instruction", "Synthetic user input")
 
     assert (result.text, result.input_tokens, result.output_tokens) == ("Hello world", 12, 2)
+    assert result.stop_reason == "end_turn"
+    assert result.content_block_types == (("text",), ("text",))
     client.converse.assert_called_once_with(
         modelId="example-model",
         system=[{"text": "System instruction"}],
@@ -142,6 +145,47 @@ def test_default_provider_is_mock(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(build_provider(Settings(_env_file=None)), MockProvider)
 
 
+def test_default_bedrock_settings_use_deterministic_generation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = Mock()
+    monkeypatch.setattr("app.providers.boto3.client", Mock(return_value=client))
+    client.converse.return_value = {"output": {"message": {"content": [{"text": "OK"}]}}}
+    settings = Settings(
+        _env_file=None,
+        llm_provider="bedrock",
+        aws_region="us-east-1",
+        bedrock_model_id="example-model",
+    )
+
+    BedrockProvider(settings).generate("system", "user")
+
+    assert client.converse.call_args.kwargs["inferenceConfig"] == {
+        "maxTokens": 4096,
+        "temperature": 0,
+    }
+
+
+def test_bedrock_pilot_limits_override_attempt_timeout_and_output(
+    settings: Settings,
+    client: Mock,
+) -> None:
+    client.converse.return_value = {"output": {"message": {"content": [{"text": "OK"}]}}}
+
+    BedrockProvider(
+        settings,
+        max_attempts=1,
+        timeout_seconds=60,
+        max_output_tokens=1024,
+    ).generate("system", "user")
+
+    client_config = boto3.client.call_args.kwargs["config"]
+    assert client_config.retries == {"mode": "standard", "total_max_attempts": 1}
+    assert client_config.connect_timeout == 60
+    assert client_config.read_timeout == 60
+    assert client.converse.call_args.kwargs["inferenceConfig"]["maxTokens"] == 1024
+
+
 def test_unknown_provider_is_rejected(settings: Settings) -> None:
     settings.llm_provider = "invalid"
     with pytest.raises(RuntimeError, match="Unknown LLM_PROVIDER"):
@@ -237,3 +281,23 @@ def test_sdk_retries_timeout_offline(
     with pytest.raises(ProviderError, match="timed out"):
         BedrockProvider(settings).generate("system", "user")
     assert send.call_count == 3
+
+
+def test_pilot_retry_limit_makes_only_one_attempt_offline(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_aws: None,
+) -> None:
+    send = Mock(
+        return_value=aws_response(
+            429,
+            {"message": "synthetic throttling response"},
+            "ThrottlingException",
+        )
+    )
+    monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", send)
+
+    with pytest.raises(ProviderError, match="throttled"):
+        BedrockProvider(settings, max_attempts=1).generate("system", "synthetic user")
+
+    assert send.call_count == 1

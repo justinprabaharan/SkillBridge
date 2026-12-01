@@ -1,5 +1,6 @@
 fastapi==0.115.6
-boto3==1.36.26
+boto3==1.44.16
+awscrt==0.38.2
 pydantic-settings==2.7.1
 python-multipart==0.0.20
 PyMuPDF==1.25.1

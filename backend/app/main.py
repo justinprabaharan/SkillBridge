@@ -1,10 +1,13 @@
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import ValidationError
 
+from .analysis import AnalysisOutputError, analyze_documents
 from .config import get_settings
 from .identity import get_current_owner_id
 from .ingestion import DocumentValidationError, chunk_text, extract_text
@@ -16,8 +19,45 @@ from .models import (
     DocumentType,
     Evidence,
 )
-from .providers import build_provider
-from .store import ChunkStore, extract_candidate_terms
+from .providers import ProviderError, build_provider
+from .store import ChunkStore
+
+logger = logging.getLogger(__name__)
+
+
+def _log_analysis_output_error(exc: AnalysisOutputError) -> None:
+    # Never log messages, inputs, or tracebacks: they may contain model or resume content.
+    cause = exc.__cause__
+    diagnostics = exc.diagnostics
+    diagnostic_details = (
+        {
+            "stop_reason": diagnostics.stop_reason,
+            "output_tokens": diagnostics.output_tokens,
+            "response_characters": diagnostics.response_characters,
+            "content_block_types": diagnostics.content_block_types,
+            "json_error_category": diagnostics.json_error_category,
+            "expected_top_level_keys": diagnostics.expected_top_level_keys,
+            "actual_top_level_keys": diagnostics.actual_top_level_keys,
+        }
+        if diagnostics is not None
+        else {}
+    )
+    if isinstance(cause, ValidationError):
+        errors = [
+            {"loc": ".".join(str(part) for part in error["loc"]), "type": error["type"]}
+            for error in cause.errors(include_input=False, include_context=False, include_url=False)
+        ]
+        logger.error(
+            "Analysis output validation failed: errors=%s diagnostics=%s",
+            errors,
+            diagnostic_details,
+        )
+    else:
+        logger.error(
+            "Analysis output failed: stage=analysis_output_processing cause=%s diagnostics=%s",
+            type(cause).__name__ if cause is not None else "None",
+            diagnostic_details,
+        )
 
 settings = get_settings()
 provider = build_provider(settings)
@@ -129,33 +169,23 @@ def analyze_job(
     resume = documents.get(resume_id)
     if not resume or resume.owner_id != owner_id or resume.document_type != DocumentType.RESUME:
         raise HTTPException(status_code=404, detail="Resume document not found.")
-    resume_chunks = chunks.search(
-        "skills experience projects technologies",
-        document_type=DocumentType.RESUME,
-        owner_id=owner_id,
-        document_id=resume_id,
-    )
-    job_terms = extract_candidate_terms(" ".join(chunk.text for chunk in job.chunks))
-    resume_terms = extract_candidate_terms(" ".join(chunk.text for chunk in resume_chunks))
-    matching = sorted(job_terms & resume_terms)
-    gaps = sorted(job_terms - resume_terms)[:25]
-    evidence = [
-        Evidence(
-            chunk_id=chunk.id,
-            document_id=chunk.document_id,
-            quote=chunk.text[:300],
-            source=f"{chunk.document_type.value}:{chunk.page_number or 'document'}",
+    try:
+        return analyze_documents(
+            provider,
+            "\n".join(chunk.text for chunk in resume.chunks),
+            "\n".join(chunk.text for chunk in job.chunks),
+            resume_id,
+            job_id,
+            evidence_sources=[chunk.text for chunk in resume.chunks],
+            evidence_chunks=resume.chunks,
+            evidence_owner_id=owner_id,
         )
-        for chunk in resume_chunks[:5]
-    ]
-    return AnalysisResponse(
-        job_id=job_id,
-        matching_skills=matching,
-        skill_gaps=gaps,
-        uncertainty=["Keyword overlap is a baseline signal, not a hiring probability."],
-        evidence=evidence,
-        summary="Baseline analysis completed. Review evidence and configure an LLM provider for richer reasoning.",
-    )
+    except ProviderError as exc:
+        logger.error("Analysis provider failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=502, detail="Analysis provider failed.") from None
+    except AnalysisOutputError as exc:
+        _log_analysis_output_error(exc)
+        raise HTTPException(status_code=502, detail="Analysis provider returned invalid output.") from None
 
 
 @app.post("/api/chat", response_model=ChatResponse)

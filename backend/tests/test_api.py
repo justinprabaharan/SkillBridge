@@ -1,4 +1,6 @@
 from io import BytesIO
+import json
+import logging
 import struct
 import zipfile
 
@@ -10,6 +12,8 @@ import pytest
 import app.main as api
 import app.identity as identity
 from app.config import Settings
+from app.analysis import AnalysisOutputError
+from app.providers import GenerationResult, ProviderError
 from app.store import ChunkStore
 
 
@@ -391,7 +395,26 @@ def upload(client: TestClient, endpoint: str, owner: str, text: str) -> dict[str
     return response.json()
 
 
-def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClient) -> None:
+def test_list_analysis_retrieval_and_deletion_are_owner_scoped(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts: list[dict[str, object]] = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            data = json.loads(user_prompt)
+            prompts.append(data)
+            return GenerationResult(json.dumps({
+                "requirements": [{
+                    "skill": "Python", "normalized_skill": "python",
+                    "importance": "required", "description": "Python",
+                    "classification": "full", "evidence": "Python",
+                    "explanation": "Python is mentioned.",
+                }],
+                "resume_recommendations": [], "skills_to_develop": [],
+            }))
+
+    monkeypatch.setattr(api, "provider", Provider())
     resume_one = upload(
         client,
         "/api/documents/resume",
@@ -439,7 +462,9 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
         params={"resume_id": resume_two["id"]},
     )
     assert analysis.status_code == 200
-    assert {item["document_id"] for item in analysis.json()["evidence"]} == {resume_two["id"]}
+    assert analysis.json()["resume_id"] == resume_two["id"]
+    assert prompts[-1]["resume"] == "Python engineer with AWS and healthcare experience"
+    assert prompts[-1]["job_description"] == "Python developer role with healthcare requirements"
 
     chat = client.post(
         "/api/chat",
@@ -476,9 +501,9 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(client: TestClien
         headers={"X-Development-User": "owner-one"},
         params={"resume_id": resume_one["id"]},
     )
-    assert {
-        item["document_id"] for item in owner_one_analysis.json()["evidence"]
-    } == {resume_one["id"]}
+    assert owner_one_analysis.status_code == 200
+    assert owner_one_analysis.json()["resume_id"] == resume_one["id"]
+    assert prompts[-1]["resume"] == "Python engineer with Azure and logistics experience"
 
     assert client.delete(
         f"/api/documents/{resume_two['id']}",
@@ -548,3 +573,77 @@ def test_malformed_docx_archive_with_document_entries_is_rejected(client: TestCl
 
     assert response.status_code == 422
     assert "Traceback" not in response.text
+
+
+def analyze_with_provider(client: TestClient, monkeypatch: pytest.MonkeyPatch, provider: object):
+    monkeypatch.setattr(api, "provider", provider)
+    resume = upload(client, "/api/documents/resume", "owner", "Python engineer")
+    job = upload(client, "/api/documents/jobs", "owner", "Python developer")
+    return client.post(
+        f"/api/analysis/{job['id']}",
+        params={"resume_id": resume["id"]},
+        headers={"X-Development-User": "owner"},
+    )
+
+
+def test_provider_error_is_logged_with_traceback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            raise ProviderError("Bedrock request failed.")
+
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        response = analyze_with_provider(client, monkeypatch, Provider())
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Analysis provider failed."
+    record = caplog.records[-1]
+    assert "Bedrock request failed." in record.getMessage()
+    assert record.exc_info is not None
+
+
+def test_validation_error_logs_only_locations_and_types(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            return GenerationResult(json.dumps({
+                "requirements": [{"skill": "SECRET-RESUME-VALUE", "importance": 12345}],
+                "resume_recommendations": [], "skills_to_develop": [],
+            }))
+
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        response = analyze_with_provider(client, monkeypatch, Provider())
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Analysis provider returned invalid output."
+    record = caplog.records[-1]
+    message = record.getMessage()
+    assert "requirements.0" in message
+    assert "json_error_category" in message
+    assert "schema_validation" in message
+    assert "expected_top_level_keys" in message
+    assert "actual_top_level_keys" in message
+    assert "SECRET-RESUME-VALUE" not in message
+    assert "12345" not in message
+    assert record.exc_info is None
+
+
+def test_generic_analysis_value_error_does_not_log_message(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AnalysisOutputError("Invalid analysis output.") from ValueError("SECRET-MODEL-TEXT")
+
+    monkeypatch.setattr(api, "analyze_documents", fail)
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        response = analyze_with_provider(client, monkeypatch, object())
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Analysis provider returned invalid output."
+    record = caplog.records[-1]
+    assert "ValueError" in record.getMessage()
+    assert "stage=analysis_output_processing" in record.getMessage()
+    assert "SECRET-MODEL-TEXT" not in caplog.text
+    assert record.exc_info is None

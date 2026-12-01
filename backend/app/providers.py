@@ -25,6 +25,8 @@ class GenerationResult:
     text: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    stop_reason: str | None = None
+    content_block_types: tuple[tuple[str, ...], ...] = ()
 
 
 class LLMProvider:
@@ -45,17 +47,31 @@ class ProviderError(RuntimeError):
 
 
 class BedrockProvider(LLMProvider):
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        max_attempts: int = 3,
+        timeout_seconds: float | None = None,
+        max_output_tokens: int | None = None,
+    ) -> None:
         region = (settings.aws_region or "").strip()
         model_id = (settings.bedrock_model_id or "").strip()
         if not region or not model_id:
             raise RuntimeError(
                 "Bedrock requires non-empty AWS_REGION and BEDROCK_MODEL_ID."
             )
+        if type(max_attempts) is not int or max_attempts < 1:
+            raise ValueError("max_attempts must be a positive integer.")
+        if timeout_seconds is not None and timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive.")
+        if max_output_tokens is not None and max_output_tokens < 1:
+            raise ValueError("max_output_tokens must be positive.")
         self.region = region
         self.model_id = model_id
-        self.timeout = settings.bedrock_timeout_seconds
-        self.max_output_tokens = settings.bedrock_max_output_tokens
+        self.timeout = timeout_seconds or settings.bedrock_timeout_seconds
+        self.max_output_tokens = max_output_tokens or settings.bedrock_max_output_tokens
+        self.max_attempts = max_attempts
         self.temperature = settings.bedrock_temperature
 
     def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
@@ -69,7 +85,7 @@ class BedrockProvider(LLMProvider):
                 config=Config(
                     connect_timeout=self.timeout,
                     read_timeout=self.timeout,
-                    retries={"mode": "standard", "total_max_attempts": 3},
+                    retries={"mode": "standard", "total_max_attempts": self.max_attempts},
                 ),
             )
             response = client.converse(
@@ -122,15 +138,39 @@ class BedrockProvider(LLMProvider):
         text = "".join(text_blocks)
         if not text.strip():
             raise ProviderError("Bedrock returned an empty text response.")
+        known_block_types = {
+            "text", "image", "document", "video", "toolUse", "toolResult",
+            "guardContent", "reasoningContent", "citationsContent", "searchResult",
+            "cachePoint",
+        }
+        content_block_types = tuple(
+            tuple(sorted(
+                key if key in known_block_types else "other"
+                for key in block
+            ))
+            for block in content
+        )
         usage = response.get("usage")
         if not isinstance(usage, dict):
             usage = {}
         input_tokens = usage.get("inputTokens")
         output_tokens = usage.get("outputTokens")
+        stop_reason = response.get("stopReason")
         return GenerationResult(
             text=text,
             input_tokens=input_tokens if type(input_tokens) is int and input_tokens >= 0 else None,
             output_tokens=output_tokens if type(output_tokens) is int and output_tokens >= 0 else None,
+            stop_reason=(
+                stop_reason
+                if isinstance(stop_reason, str)
+                and stop_reason in {
+                    "end_turn", "max_tokens", "stop_sequence", "guardrail_intervened",
+                    "content_filtered", "tool_use", "model_context_window_exceeded",
+                    "malformed_model_output",
+                }
+                else "other" if stop_reason is not None else None
+            ),
+            content_block_types=content_block_types,
         )
 
 
