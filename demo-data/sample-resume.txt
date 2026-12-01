@@ -1,0 +1,42 @@
+﻿SAMPLE RESUME
+Candidate: Alex Morgan
+Profile: Senior Software Engineer
+Experience: 7 years
+
+PROFESSIONAL EXPERIENCE
+
+Senior Frontend Engineer
+Technology Company | 2019 - Present
+
+- Developed enterprise web applications using Angular, TypeScript, JavaScript, HTML and CSS.
+- Worked with Angular versions 12 through 19.
+- Built reusable components and responsive interfaces.
+- Integrated REST APIs and handled asynchronous data flows.
+- Worked with PostgreSQL for application data and queries.
+- Built personal Python projects using FastAPI.
+- Experimented with Amazon Bedrock and generative AI APIs.
+- Collaborated with backend and QA teams in Agile environments.
+
+TECHNICAL SKILLS
+
+Frontend:
+Angular, TypeScript, JavaScript, React, HTML5, CSS3
+
+Backend:
+Python, FastAPI, Node.js
+
+Database:
+PostgreSQL
+
+Cloud and AI:
+AWS, Amazon Bedrock, Generative AI
+
+PROJECT EXPERIENCE
+
+AI Resume Analyzer:
+Developed a personal prototype using Python, FastAPI, React and Amazon Bedrock.
+Implemented document processing and AI-based analysis workflows.
+
+EDUCATION
+
+Bachelor of Engineering in Computer Science

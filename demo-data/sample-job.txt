@@ -1,0 +1,44 @@
+﻿JOB DESCRIPTION
+Position: Senior Frontend Engineer
+Experience Required: 5+ years
+
+ROLE OVERVIEW
+
+We are looking for a Senior Frontend Engineer to build scalable,
+maintainable and responsive web applications.
+
+REQUIRED SKILLS
+
+1. Angular 16 or later
+2. TypeScript
+3. JavaScript
+4. React
+5. REST API integration
+6. Python backend development
+7. PostgreSQL
+8. AWS cloud experience
+
+PREFERRED SKILLS
+
+1. FastAPI
+2. Amazon Bedrock
+3. Generative AI application development
+4. Automated frontend testing
+
+RESPONSIBILITIES
+
+- Design and develop reusable frontend components.
+- Build responsive user interfaces.
+- Integrate frontend applications with REST APIs.
+- Collaborate with backend engineers.
+- Write maintainable and testable code.
+- Participate in technical design discussions.
+- Contribute to AI-powered application initiatives.
+
+REQUIREMENTS
+
+- Minimum five years of software development experience.
+- Strong Angular and TypeScript skills.
+- Good understanding of modern frontend architecture.
+- Experience working with relational databases.
+- Familiarity with cloud platforms.
