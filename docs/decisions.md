@@ -1,6 +1,7 @@
 # Engineering decisions
 
-- **Provider abstraction:** the application defaults to a local mock because AWS CLI and Bedrock access were unavailable during the repository audit. No credentials or model IDs are hardcoded.
+- **Provider abstraction:** the application defaults to a local mock; the optional boto3 Bedrock Runtime Converse adapter uses explicit region and model settings and the AWS credential provider chain. No credentials or model IDs are hardcoded. Provider selection validates configuration at startup but does not invoke a model from existing routes.
+- **Bounded SDK retries:** botocore standard retry mode is capped at three total attempts, rather than wrapping the SDK in a second retry loop. Connection/read timeouts are per attempt, not a total deadline. Errors are categorized without including AWS-provided messages or document content.
 - **Evidence first:** API responses include source chunk identifiers and quotes. Unsupported claims should be represented as uncertainty, not inferred facts.
 - **No hiring decisions:** the product is explicitly candidate-facing preparation software.
 - **Simple V1 foundation:** deterministic lexical retrieval keeps tests and local development independent of paid APIs and native vector dependencies. It is a baseline, not a claim of semantic retrieval quality.

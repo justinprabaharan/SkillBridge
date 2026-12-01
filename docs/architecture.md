@@ -12,18 +12,30 @@ The current process-local store is deliberately replaceable and is not durable. 
 
 The parser limits bound accepted input size, page/entry counts, decompressed DOCX size, and extracted text, but they do not enforce a parser wall-clock timeout or hard memory/CPU limit. Parsing is synchronous work invoked from the async upload route, so a slow parser can block the application event loop. Hard termination and OS-enforced resource limits require a separate worker process/container or equivalent deployment isolation with a deadline, memory/CPU quotas, and termination/recycling policy. A thread/future timeout alone would not stop a parser already running.
 
-The V1 analysis flow is:
+The M1 analysis and chat routes remain deterministic baselines; they do not call the provider. The application constructs the configured provider at startup, validating Bedrock region/model settings without creating an AWS client. An explicit caller can use `LLMProvider.generate(system_prompt, user_prompt)` and receive text and optional token counts. The mock needs no credentials; the Bedrock implementation creates a boto3 `bedrock-runtime` client only on generation, sends the system prompt and one user message to Converse, and returns text blocks. Provider failures expose safe categories, not AWS error messages or prompt content. An optional temperature is only sent when configured.
+
+This is the planned V1 analysis flow, **not the current route implementation**:
 
 ```text
 Browser -> FastAPI -> upload validation/extraction
                   -> selected resume + selected job scope
                   -> bounded evidence retrieval
                   -> Bedrock Converse or mock provider
-                  -> Pydantic-validated structured analysis
+                  -> future Pydantic-validated structured analysis
                   -> deterministic Python skill score + evidence
 ```
 
 Owner filtering is a code-level isolation boundary for this development prototype; the development identity is spoofable and does not make the application safe for multiple real users. Parser process isolation, malware scanning, durable storage, and production authentication remain future work.
+
+## Bedrock integration and engineering explanation
+
+- **Interface and selection:** `LLMProvider.generate` keeps AWS details out of route handlers. Configuration selects the credential-free mock or the Bedrock adapter; missing region/model fails early. This is simpler and easier to test than adding an AI framework. To demonstrate, run the provider tests and explain in an interview that dependency boundaries allow deterministic tests and future replacements without binding API handlers to an SDK.
+- **Communication:** boto3 resolves credentials via the AWS provider chain, signs an HTTPS request, and calls the regional `bedrock-runtime` endpoint. Converse accepts a common system/message format and common inference parameters, but model support and limits still vary. Mocked payload tests verify the mapping; only a separately approved live experiment verifies real access. In an interview: distinguish request construction and request signing from model inference performed by AWS.
+- **AWS API boundaries:** the Bedrock control plane manages or discovers resources and configuration; Bedrock Runtime serves inference. Converse is a standardized messages-oriented runtime operation for supporting models. InvokeModel is another runtime operation using model-specific request/response bodies; Converse is not a control-plane API and also requires `bedrock:InvokeModel` permission. This milestone implements neither InvokeModel nor embeddings, tools, or agents. Explain that Converse reduces model-specific message adaptation without guaranteeing feature parity.
+- **Failures and retries:** botocore standard retry mode handles recognized transient failures, including throttling and timeouts, using backoff, with at most three total attempts. Invalid requests and authentication/access-denied failures are not indiscriminately retried. After retries, the adapter raises a safe `ProviderError` with a category, without raw AWS messages or chained tracebacks. Connection/read timeouts are per attempt, not an end-to-end deadline. Offline HTTP-transport tests demonstrate retries, the bound, and no retry on invalid/access-denied requests; mock-client tests cover authentication, service, and timeout errors. In an interview: justify bounded SDK retries over a second custom loop, which could multiply retries and latency.
+- **Data handling:** prompts supplied to `generate` are sent to AWS; uploads alone are not. Use synthetic text for development and obtain explicit approval before sending real personal documents. Account-level model invocation logging and SDK debug logging may expose inputs, outputs, or request details; review settings before experiments. Tests verify safe error messages, but do not establish production privacy or compliance. In an interview: explain that data minimization, logging configuration, regional routing, and consent are separate from transport encryption.
+
+The adapter exposes raw text and optional usage counts, not a validated analysis schema. Structured extraction, evidence classification, scoring, recommendations, output truncation handling, live model verification, and integration into the product workflow remain future work.
 
 ## Privacy, deletion, and retention
 

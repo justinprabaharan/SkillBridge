@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"
     aws_region: str | None = None
     bedrock_model_id: str | None = None
+    bedrock_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    bedrock_max_output_tokens: int = Field(default=1024, ge=1)
+    bedrock_temperature: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     anthropic_api_key: str | None = None
     anthropic_model_id: str | None = None
     max_upload_size_mb: int = Field(default=10, ge=1)

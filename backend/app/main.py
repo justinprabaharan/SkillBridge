@@ -16,9 +16,11 @@ from .models import (
     DocumentType,
     Evidence,
 )
+from .providers import build_provider
 from .store import ChunkStore, extract_candidate_terms
 
 settings = get_settings()
+provider = build_provider(settings)
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
