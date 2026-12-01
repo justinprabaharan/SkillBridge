@@ -1,0 +1,253 @@
+[
+  {
+    "id": "angular-range-meets-floor",
+    "category": "bedrock-dependent",
+    "scenario": "A professional Angular version range spans the required minimum.",
+    "resume": "Professional experience: Worked with Angular versions 12 through 19.",
+    "job": "Required: Angular 16 or later.",
+    "expected_rationale": "The stated range includes versions meeting the required Angular 16 floor.",
+    "expected": {
+      "requirements": [{"skill": "Angular", "classification": "full", "evidence": "selected-resume"}],
+      "score": 100,
+      "recommendations": "no-angular-gap"
+    }
+  },
+  {
+    "id": "angular-range-below-floor",
+    "category": "bedrock-dependent",
+    "scenario": "A professional Angular version range ends below the required minimum.",
+    "resume": "Professional experience: Worked with Angular versions 12 through 15.",
+    "job": "Required: Angular 16 or later.",
+    "expected_rationale": "The experience is relevant but the stated versions do not meet the required floor.",
+    "expected": {
+      "requirements": [{"skill": "Angular", "classification": "partial", "evidence": "selected-resume"}],
+      "score": 50,
+      "recommendations": "angular-development-gap"
+    }
+  },
+  {
+    "id": "angular-version-unspecified",
+    "category": "bedrock-dependent",
+    "scenario": "Professional Angular experience is present but no version is stated.",
+    "resume": "Professional experience: Worked with Angular applications.",
+    "job": "Required: Angular 16 or later.",
+    "expected_rationale": "Angular is evidenced, but the resume does not establish whether the required version is met.",
+    "expected": {
+      "requirements": [{"skill": "Angular", "classification": "partial", "evidence": "selected-resume"}],
+      "score": 50,
+      "recommendations": "clarify-version-or-develop"
+    }
+  },
+  {
+    "id": "aws-services-professional",
+    "category": "bedrock-dependent",
+    "scenario": "Professional experience names AWS services.",
+    "resume": "Professional experience: Built services using AWS Lambda and S3.",
+    "job": "Required: AWS cloud experience.",
+    "expected_rationale": "AWS Lambda and S3 are provider-specific evidence in a professional context.",
+    "expected": {
+      "requirements": [{"skill": "AWS", "classification": "full", "evidence": "selected-resume"}],
+      "score": 100,
+      "recommendations": "no-aws-gap"
+    }
+  },
+  {
+    "id": "bedrock-personal-project",
+    "category": "bedrock-dependent",
+    "scenario": "AWS Bedrock evidence appears only in a personal project.",
+    "resume": "Personal project: Built a prototype using Amazon Bedrock.",
+    "job": "Required: AWS cloud experience.",
+    "expected_rationale": "The named AWS service supports limited AWS familiarity, but the source is a personal prototype.",
+    "expected": {
+      "requirements": [{"skill": "AWS", "classification": "partial", "evidence": "selected-resume"}],
+      "score": 50,
+      "recommendations": "scope-limited-aws"
+    }
+  },
+  {
+    "id": "generic-ai-api",
+    "category": "bedrock-dependent",
+    "scenario": "A generic AI API is mentioned without an AWS provider or service.",
+    "resume": "Professional experience: Integrated a generic generative AI API.",
+    "job": "Required: AWS cloud experience.",
+    "expected_rationale": "This is not AWS-specific evidence, so it cannot support an AWS classification.",
+    "expected": {
+      "requirements": [{"skill": "AWS", "classification": "missing", "evidence": null}],
+      "score": 0,
+      "recommendations": "aws-development-gap"
+    }
+  },
+  {
+    "id": "python-fastapi-professional",
+    "category": "bedrock-dependent",
+    "scenario": "Python and FastAPI are demonstrated in professional work.",
+    "resume": "Professional experience: Built Python backend services with FastAPI.",
+    "job": "Required: Python and FastAPI backend development.",
+    "expected_rationale": "Both technologies are tied to concrete professional backend work.",
+    "expected": {
+      "requirements": [
+        {"skill": "Python", "classification": "full", "evidence": "selected-resume"},
+        {"skill": "FastAPI", "classification": "full", "evidence": "selected-resume"}
+      ],
+      "score": 100,
+      "recommendations": "no-backend-gap"
+    }
+  },
+  {
+    "id": "python-fastapi-personal",
+    "category": "bedrock-dependent",
+    "scenario": "Python and FastAPI are demonstrated only in a personal prototype.",
+    "resume": "Personal project: Built a Python prototype with FastAPI.",
+    "job": "Required: Python and FastAPI backend development.",
+    "expected_rationale": "The technologies are demonstrated, but only in a personal-project context.",
+    "expected": {
+      "requirements": [
+        {"skill": "Python", "classification": "partial", "evidence": "selected-resume"},
+        {"skill": "FastAPI", "classification": "partial", "evidence": "selected-resume"}
+      ],
+      "score": 50,
+      "recommendations": "scope-limited-backend"
+    }
+  },
+  {
+    "id": "react-skills-list-only",
+    "category": "bedrock-dependent",
+    "scenario": "React appears only in a technical-skills list.",
+    "resume": "Technical Skills: React, TypeScript, CSS.",
+    "job": "Required: React development.",
+    "expected_rationale": "The list supports a skill claim but does not describe applied development experience.",
+    "expected": {
+      "requirements": [{"skill": "React", "classification": "partial", "evidence": "selected-resume"}],
+      "score": 50,
+      "recommendations": "describe-react-work"
+    }
+  },
+  {
+    "id": "react-project-demonstrated",
+    "category": "bedrock-dependent",
+    "scenario": "A React project describes concrete development work.",
+    "resume": "Project experience: Developed a React dashboard with reusable components.",
+    "job": "Required: React development.",
+    "expected_rationale": "The project describes applied React development relevant to the requirement.",
+    "expected": {
+      "requirements": [{"skill": "React", "classification": "full", "evidence": "selected-resume"}],
+      "score": 100,
+      "recommendations": "no-react-gap"
+    }
+  },
+  {
+    "id": "repeated-technology-references",
+    "category": "bedrock-dependent",
+    "scenario": "The same required technology appears in professional and project experience.",
+    "resume": "Professional experience: Python services. Project experience: Python analysis tool.",
+    "job": "Required: Python development.",
+    "expected_rationale": "The repeated references support one Python requirement, not duplicate requirements.",
+    "expected": {
+      "requirements": [{"skill": "Python", "classification": "full", "evidence": "selected-resume", "unique_requirement": true}],
+      "score": 100,
+      "recommendations": "deduplicate-evidence"
+    }
+  },
+  {
+    "id": "similar-skill-meanings",
+    "category": "bedrock-dependent",
+    "scenario": "Java and JavaScript are both required but only JavaScript is evidenced.",
+    "resume": "Professional experience: Used JavaScript in browser applications.",
+    "job": "Required: Java and JavaScript development.",
+    "expected_rationale": "JavaScript evidence must not be cross-matched to the distinct Java requirement.",
+    "expected": {
+      "requirements": [
+        {"skill": "Java", "classification": "missing", "evidence": null},
+        {"skill": "JavaScript", "classification": "full", "evidence": "selected-resume"}
+      ],
+      "score": 50,
+      "recommendations": "do-not-cross-match"
+    }
+  },
+  {
+    "id": "missing-required-skill",
+    "category": "bedrock-dependent",
+    "scenario": "A required skill has no supporting resume evidence.",
+    "resume": "Professional experience: Built HTML and CSS interfaces.",
+    "job": "Required: Kubernetes administration.",
+    "expected_rationale": "No Kubernetes evidence appears; absence is not a claim that the candidate lacks the skill.",
+    "expected": {
+      "requirements": [{"skill": "Kubernetes", "classification": "missing", "evidence": null}],
+      "score": 0,
+      "recommendations": "kubernetes-development-gap"
+    }
+  },
+  {
+    "id": "preferred-requirement",
+    "category": "bedrock-dependent",
+    "scenario": "One required skill is present and a preferred skill is absent.",
+    "resume": "Professional experience: Built Python services.",
+    "job": "Required: Python. Preferred: FastAPI.",
+    "expected_rationale": "Python is supported; missing preferred FastAPI contributes at half the required weight.",
+    "expected": {
+      "requirements": [
+        {"skill": "Python", "importance": "required", "classification": "full", "evidence": "selected-resume"},
+        {"skill": "FastAPI", "importance": "preferred", "classification": "missing", "evidence": null}
+      ],
+      "score": 66.67,
+      "recommendations": "preferred-gap"
+    }
+  },
+  {
+    "id": "mixed-score",
+    "category": "bedrock-dependent",
+    "scenario": "A mixed required/preferred set contains full and missing evidence.",
+    "resume": "Professional experience: Python services and SQL reporting.",
+    "job": "Required: Python and React. Preferred: SQL.",
+    "expected_rationale": "Python and SQL are supported while React is absent; the score uses 2/1 weights.",
+    "expected": {
+      "requirements": [
+        {"skill": "Python", "classification": "full", "evidence": "selected-resume"},
+        {"skill": "React", "classification": "missing", "evidence": null},
+        {"skill": "SQL", "importance": "preferred", "classification": "full", "evidence": "selected-resume"}
+      ],
+      "score": 60,
+      "recommendations": "react-gap-only"
+    }
+  },
+  {
+    "id": "multiple-similar-resumes",
+    "category": "bedrock-dependent",
+    "scenario": "Similar resumes must remain isolated when selecting evidence.",
+    "resume": "Resume A: Professional experience: Python services.",
+    "job": "Required: Python development.",
+    "alternate_resume": "Resume B: Professional experience: Java services.",
+    "expected_rationale": "Only evidence from the selected resume may support the Python assessment.",
+    "expected": {
+      "requirements": [{"skill": "Python", "classification": "full", "evidence": "selected-resume-only"}],
+      "score": 100,
+      "recommendations": "no-cross-resume-evidence"
+    }
+  },
+  {
+    "id": "long-resume-chunks",
+    "category": "bedrock-dependent",
+    "scenario": "Relevant evidence appears after repeated earlier text in a long resume.",
+    "resume": "Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Earlier experience repeated for context. Built Python services in the current role.",
+    "job": "Required: Python development.",
+    "expected_rationale": "The selected excerpt must resolve to one canonical chunk and not be assembled across chunks.",
+    "expected": {
+      "requirements": [{"skill": "Python", "classification": "full", "evidence": "one-verified-chunk"}],
+      "score": 100,
+      "recommendations": "no-concatenated-chunks"
+    }
+  },
+  {
+    "id": "duplicate-recommendations",
+    "category": "bedrock-dependent",
+    "scenario": "A satisfied Angular requirement should not retain repeated gap advice.",
+    "resume": "Professional experience: Angular 17 applications.",
+    "job": "Required: Angular 16 or later.",
+    "expected_rationale": "Angular 17 meets the stated floor; duplicate or contradictory gap recommendations should be removed.",
+    "expected": {
+      "requirements": [{"skill": "Angular", "classification": "full", "evidence": "selected-resume"}],
+      "score": 100,
+      "recommendations": "deduplicate-and-remove-angular-development-gap"
+    }
+  }
+]
