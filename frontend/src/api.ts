@@ -1,5 +1,12 @@
 export type UploadKind = "resume" | "jobs";
 export type Classification = "full" | "partial" | "missing";
+export type SectionType =
+  | "professional_experience"
+  | "personal_projects"
+  | "education"
+  | "certifications"
+  | "skills"
+  | "other";
 
 export interface DocumentReference {
   id: string;
@@ -16,6 +23,14 @@ export interface Requirement {
   evidence: string | null;
   explanation: string;
   weight: number;
+  evidence_source?: {
+    document_id: string;
+    filename: string | null;
+    page_number: number | null;
+    section: string | null;
+    section_type: SectionType | null;
+    chunk_id: string;
+  } | null;
 }
 
 export interface Analysis {
@@ -31,7 +46,16 @@ export interface Analysis {
 
 export interface ChatResponse {
   answer: string;
-  evidence: { chunk_id: string; document_id: string; quote: string; source: string }[];
+  evidence: {
+    chunk_id: string;
+    document_id: string;
+    filename: string;
+    page_number: number | null;
+    section: string | null;
+    section_type: SectionType | null;
+    quote: string;
+    source: string;
+  }[];
 }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -45,14 +69,29 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function isSectionType(value: unknown): value is SectionType {
+  return value === "professional_experience" || value === "personal_projects" ||
+    value === "education" || value === "certifications" || value === "skills" ||
+    value === "other";
+}
+
 function isRequirement(value: unknown): value is Requirement {
   if (!isRecord(value)) return false;
+  const source = value.evidence_source;
+  const validSource = source === undefined || source === null ||
+    (isRecord(source) && isText(source.document_id) &&
+      (source.filename === null || isText(source.filename)) &&
+      (source.page_number === null ||
+        (typeof source.page_number === "number" && Number.isInteger(source.page_number) && source.page_number > 0)) &&
+      (source.section === null || isText(source.section)) &&
+      (source.section_type === null || isSectionType(source.section_type)) &&
+      isText(source.chunk_id));
   return isText(value.skill) && isText(value.normalized_skill) &&
     (value.importance === "required" || value.importance === "preferred") &&
     isText(value.description) &&
     (value.classification === "full" || value.classification === "partial" || value.classification === "missing") &&
     (value.classification === "missing" ? value.evidence === null : isText(value.evidence)) &&
-    isText(value.explanation) && typeof value.weight === "number" &&
+    isText(value.explanation) && validSource && typeof value.weight === "number" &&
     Number.isFinite(value.weight) && value.weight > 0;
 }
 
@@ -149,7 +188,11 @@ export async function askQuestion(resumeId: string, jobId: string, question: str
   }, "chat");
   if (!isRecord(result) || !isText(result.answer) || !Array.isArray(result.evidence) ||
       !result.evidence.every((item: unknown) => isRecord(item) && isText(item.chunk_id) &&
-        isText(item.document_id) && isText(item.quote) && isText(item.source))) {
+        isText(item.document_id) && isText(item.filename) &&
+        (item.page_number === null || (typeof item.page_number === "number" && Number.isInteger(item.page_number))) &&
+        (item.section === null || isText(item.section)) &&
+        (item.section_type === null || isSectionType(item.section_type)) &&
+        isText(item.quote) && isText(item.source))) {
     throw new Error("The backend returned an unexpected chat response.");
   }
   return { answer: result.answer, evidence: result.evidence };

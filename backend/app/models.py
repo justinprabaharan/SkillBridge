@@ -18,6 +18,11 @@ class Chunk(BaseModel):
     text: str
     page_number: int | None = None
     section: str | None = None
+    section_type: Literal[
+        "professional_experience", "personal_projects", "education",
+        "certifications", "skills", "other",
+    ] | None = None
+    filename: str | None = None
     start_offset: int = Field(default=0, exclude=True)
     end_offset: int | None = Field(default=None, exclude=True)
 
@@ -35,6 +40,13 @@ class Document(BaseModel):
 class Evidence(BaseModel):
     chunk_id: str
     document_id: str
+    filename: str
+    page_number: int | None = None
+    section: str | None = None
+    section_type: Literal[
+        "professional_experience", "personal_projects", "education",
+        "certifications", "skills", "other",
+    ] | None = None
     quote: str
     source: str
 
@@ -49,6 +61,19 @@ class EvidenceReference(BaseModel):
     start_offset: StrictInt = Field(ge=0)
     end_offset: StrictInt = Field(gt=0)
     evidence_type: EvidenceType | None = None
+
+
+class EvidenceSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: StrictStr
+    filename: StrictStr | None
+    page_number: StrictInt | None
+    section: StrictStr | None
+    section_type: Literal[
+        "professional_experience", "personal_projects", "education",
+        "certifications", "skills", "other",
+    ] | None
+    chunk_id: StrictStr
 
 
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -69,6 +94,7 @@ class RequirementAssessment(AnalysisModel):
     evidence: NonEmptyText | None
     explanation: NonEmptyText
     evidence_reference: EvidenceReference | None = Field(default=None, exclude=True)
+    evidence_source: EvidenceSource | None = None
     source_document_id: StrictStr | None = Field(default=None, exclude=True)
     chunk_id: StrictStr | None = Field(default=None, exclude=True)
     start_offset: StrictInt | None = Field(default=None, exclude=True)

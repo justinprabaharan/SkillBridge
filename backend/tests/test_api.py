@@ -766,9 +766,17 @@ def test_chat_sends_only_selected_owned_documents_to_provider(
         })
         assert response.status_code == 200
         system, prompt = prompts[-1]
-        assert "Do not invent" in system and "insufficient" in system
+        assert "Do not invent" in system
+        assert "If the analysis or retrieved excerpts do not answer" in system
         assert prompt["question"] == "Interview preparation?"
         assert prompt["retrieved_evidence"] == response.json()["evidence"]
+        assert prompt["validated_analysis"] == analysis
+        assert prompt["selected_documents"]["resume"] == {
+            "document_id": resume["id"], "filename": resume["filename"],
+        }
+        assert prompt["selected_documents"]["job"] == {
+            "document_id": job["id"], "filename": job["filename"],
+        }
         assert {item["document_id"] for item in prompt["retrieved_evidence"]} == {resume["id"], job["id"]}
     for resume_id, job_id in ((resume["id"], other["id"]), (first["id"], second["id"]), (resume["id"], resume["id"])):
         assert client.post("/api/chat", headers=headers, json={
@@ -805,20 +813,87 @@ def test_chat_retrieves_bounded_selected_evidence_and_returns_matching_reference
     system, prompt = prompts[0]
     evidence = response.json()["evidence"]
     assert prompt["retrieved_evidence"] == evidence
-    assert set(prompt) == {"question", "retrieved_evidence"}
+    assert set(prompt) == {
+        "question", "selected_documents", "validated_analysis", "retrieved_evidence",
+    }
     assert {item["document_id"] for item in evidence} == {resume["id"], job["id"]}
     assert len(evidence) <= 6 and sum(len(item["quote"]) for item in evidence) <= 5400
     originals = {chunk["id"]: chunk["text"] for document in (resume, job) for chunk in document["chunks"]}
     for item in evidence:
         assert item["quote"] == originals[item["chunk_id"]]
         assert "document.txt" in item["source"] and item["chunk_id"] in item["source"]
+        assert item["filename"] == "document.txt"
     assert "OTHER_JOB_SECRET" not in json.dumps(prompt)
     assert "OTHER_USER_SECRET" not in json.dumps(prompt)
-    assert "Do not infer or invent years of experience" in system and "insufficient" in system
+    assert "Do not invent skills, employment" in system
+    assert "If the analysis or retrieved excerpts do not answer" in system
+    assert "Do not calculate tenure from dates" in system
     assert client.post("/api/chat", headers={"X-Development-User": "other"}, json={
         "resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis,
     }).status_code == 404
     assert len(prompts) == 1
+
+
+def test_chat_refuses_implicit_job_switch_and_uses_explicitly_selected_job(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompt = json.loads(user_prompt)
+            if "question" in prompt:
+                prompts.append(prompt)
+                return GenerationResult("Answer for the selected job.", stop_reason="end_turn")
+            skill = "Python" if "Python" in prompt["job_description"] else "Terraform"
+            return GenerationResult(json.dumps({
+                "requirements": [{
+                    "skill": skill, "normalized_skill": skill.casefold(),
+                    "importance": "required", "description": f"Requires {skill}",
+                    "classification": "missing", "evidence": None,
+                    "explanation": "No supporting resume evidence was found.",
+                }],
+                "resume_recommendations": [],
+                "skills_to_develop": [],
+            }), stop_reason="end_turn")
+
+    resume = upload(client, "/api/documents/resume", "owner", "Python developer")
+    first = upload(client, "/api/documents/jobs", "owner", "Python APIs required")
+    second = upload(client, "/api/documents/jobs", "owner", "Terraform deployment required")
+    monkeypatch.setattr(api, "provider", Provider())
+    headers = {"X-Development-User": "owner"}
+    first_analysis_response = client.post(
+        f"/api/analysis/{first['id']}", headers=headers, params={"resume_id": resume["id"]},
+    )
+    second_analysis_response = client.post(
+        f"/api/analysis/{second['id']}", headers=headers, params={"resume_id": resume["id"]},
+    )
+    assert first_analysis_response.status_code == second_analysis_response.status_code == 200
+    first_analysis = first_analysis_response.json()
+    second_analysis = second_analysis_response.json()
+    assert first_analysis["mode"] == second_analysis["mode"] == "ai"
+    assert second_analysis["requirements"][0]["classification"] == "missing"
+
+    refused = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"],
+        "job_id": first["id"],
+        "question": "Compare this with another uploaded job description.",
+        "analysis": first_analysis,
+    })
+    assert refused.status_code == 200
+    assert refused.json()["evidence"] == []
+    assert "select it and run a new analysis" in refused.json()["answer"]
+    assert prompts == []
+
+    selected = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"],
+        "job_id": second["id"],
+        "question": "Is Terraform supported for this selected role?",
+        "analysis": second_analysis,
+    })
+    assert selected.status_code == 200
+    assert prompts[-1]["selected_documents"]["job"]["document_id"] == second["id"]
+    assert prompts[-1]["validated_analysis"]["job_id"] == second["id"]
 
 
 def test_chat_without_lexical_evidence_says_so_without_calling_provider(
@@ -871,8 +946,8 @@ def test_chat_passes_job_only_evidence_to_bedrock_adapter_offline(
     sent = json.loads(payload["messages"][0]["content"][0]["text"])
     assert sent["retrieved_evidence"] == response.json()["evidence"]
     assert {item["document_id"] for item in sent["retrieved_evidence"]} == {job["id"]}
-    assert "If evidence is insufficient, say so" in payload["system"][0]["text"]
-    assert "Do not infer or invent years of experience" in payload["system"][0]["text"]
+    assert "the information is not evidenced" in payload["system"][0]["text"]
+    assert "Do not calculate tenure from dates" in payload["system"][0]["text"]
 
 
 @pytest.mark.parametrize(("endpoint", "replaced_type"), [
@@ -1213,7 +1288,7 @@ def test_ai_analysis_uses_each_selected_job_and_resume_evidence(
     assert all(response.status_code == 200 for response in analyses)
     first_result, second_result = (response.json() for response in analyses)
     assert first_result["job_id"] == first["id"]
-    assert first_result["requirements"][0]["evidence"] == "Python APIs"
+    assert first_result["requirements"][0]["evidence"] == "Built Python APIs."
     assert first_result["requirements"][0]["classification"] == "full"
     assert second_result["job_id"] == second["id"]
     assert second_result["requirements"][0]["skill"] == "Kubernetes"

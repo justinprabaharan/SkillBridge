@@ -185,16 +185,14 @@ def test_live_case_uses_fixture_requirements_and_grounded_evidence() -> None:
     assert result["requirements"][0]["published_evidence_resolves_to_selected_resume"] is True
 
 
-def test_live_case_flags_unexpected_and_omitted_requirements() -> None:
+def test_live_case_rejects_a_requirement_absent_from_the_job_description() -> None:
     provider = evaluate_benchmark._CaptureProvider(synthetic_provider(skill="SQL"))
 
-    result = evaluate_benchmark._check_live_case(synthetic_case(), provider, 1)
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        evaluate_benchmark._check_live_case(synthetic_case(), provider, 1)
 
-    assert result["automated_status"] == "FAIL"
-    assert result["requirement_set_matches"] is False
-    assert result["unexpected_requirements"] == ["sql"]
-    assert result["requirements"][0]["actual_classification"] is None
-    assert result["evidence_resolved"] == 0
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "unsupported_job_requirement"
 
 
 def test_live_case_rejects_ungrounded_evidence() -> None:

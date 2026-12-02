@@ -23,6 +23,46 @@ def test_chunk_text_preserves_document_metadata() -> None:
     assert len(chunks) == 3
 
 
+def test_chunk_text_preserves_section_and_filename_without_crossing_headings() -> None:
+    source = (
+        "PERSONAL PROJECTS\nBuilt a FastAPI prototype.\n\n"
+        "PROFESSIONAL EXPERIENCE\nBuilt production FastAPI services.\n\n"
+        "EDUCATION\nBSc Computer Science"
+    )
+
+    chunks = chunk_text(
+        [(1, source)],
+        "resume-1",
+        DocumentType.RESUME,
+        owner_id="owner-1",
+        filename="resume.txt",
+    )
+
+    assert [(chunk.section, chunk.section_type) for chunk in chunks] == [
+        ("PERSONAL PROJECTS", "personal_projects"),
+        ("PROFESSIONAL EXPERIENCE", "professional_experience"),
+        ("EDUCATION", "education"),
+    ]
+    assert all(chunk.filename == "resume.txt" and chunk.page_number == 1 for chunk in chunks)
+    assert all("PROFESSIONAL EXPERIENCE" not in chunk.text or
+               chunk.section_type == "professional_experience" for chunk in chunks)
+
+
+def test_chunk_text_carries_section_across_pages() -> None:
+    chunks = chunk_text(
+        [(1, "PROFESSIONAL EXPERIENCE\nBuilt Python APIs."), (2, "Maintained Python services.")],
+        "resume-1",
+        DocumentType.RESUME,
+        owner_id="owner-1",
+    )
+
+    assert [chunk.section_type for chunk in chunks] == [
+        "professional_experience",
+        "professional_experience",
+    ]
+    assert [chunk.page_number for chunk in chunks] == [1, 2]
+
+
 def test_chunk_text_offsets_point_into_normalized_page_text() -> None:
     source = "abc defghi"
     canonical = normalize_text(source)

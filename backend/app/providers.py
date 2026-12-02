@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+import logging
+from time import perf_counter_ns
 
 import boto3
 from botocore.config import Config
@@ -20,7 +22,10 @@ from botocore.exceptions import (
 from .config import Settings
 
 
+logger = logging.getLogger(__name__)
 SUCCESSFUL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
+NOVA_LITE_MODEL_ID = "amazon.nova-lite-v1:0"
+NOVA_LITE_MAX_OUTPUT_TOKENS = 10_000
 
 
 @dataclass(frozen=True)
@@ -30,6 +35,8 @@ class GenerationResult:
     output_tokens: int | None = None
     stop_reason: str | None = None
     content_block_types: tuple[tuple[str, ...], ...] = ()
+    latency_ms: int | None = None
+    http_status_code: int | None = None
 
 
 class LLMProvider:
@@ -66,8 +73,8 @@ class BedrockProvider(LLMProvider):
             )
         if max_attempts is None:
             max_attempts = settings.bedrock_max_attempts
-        if type(max_attempts) is not int or max_attempts < 1:
-            raise ValueError("max_attempts must be a positive integer.")
+        if type(max_attempts) is not int or max_attempts != 1:
+            raise ValueError("Bedrock inference must use exactly one attempt.")
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive.")
         if max_output_tokens is not None and max_output_tokens < 1:
@@ -76,6 +83,11 @@ class BedrockProvider(LLMProvider):
         self.model_id = model_id
         self.timeout = timeout_seconds or settings.bedrock_timeout_seconds
         self.max_output_tokens = max_output_tokens or settings.bedrock_max_output_tokens
+        if (
+            self.model_id.endswith(NOVA_LITE_MODEL_ID)
+            and self.max_output_tokens > NOVA_LITE_MAX_OUTPUT_TOKENS
+        ):
+            raise ValueError("Nova Lite max_output_tokens cannot exceed 10000.")
         self.max_attempts = max_attempts
         self.temperature = settings.bedrock_temperature
 
@@ -90,15 +102,17 @@ class BedrockProvider(LLMProvider):
                 config=Config(
                     connect_timeout=self.timeout,
                     read_timeout=self.timeout,
-                    retries={"mode": "standard", "total_max_attempts": self.max_attempts},
+                    retries={"mode": "standard", "total_max_attempts": 1},
                 ),
             )
+            request_started_ns = perf_counter_ns()
             response = client.converse(
                 modelId=self.model_id,
                 system=[{"text": system_prompt}],
                 messages=[{"role": "user", "content": [{"text": user_prompt}]}],
                 inferenceConfig=inference_config,
             )
+            latency_ms = max(0, (perf_counter_ns() - request_started_ns) // 1_000_000)
         except (
             NoCredentialsError, PartialCredentialsError, CredentialRetrievalError,
             SSOTokenLoadError, TokenRetrievalError, UnauthorizedSSOTokenError,
@@ -158,10 +172,17 @@ class BedrockProvider(LLMProvider):
         usage = response.get("usage")
         if not isinstance(usage, dict):
             usage = {}
+        response_metadata = response.get("ResponseMetadata")
+        http_status_code = (
+            response_metadata.get("HTTPStatusCode")
+            if isinstance(response_metadata, dict)
+            and type(response_metadata.get("HTTPStatusCode")) is int
+            else None
+        )
         input_tokens = usage.get("inputTokens")
         output_tokens = usage.get("outputTokens")
         stop_reason = response.get("stopReason")
-        return GenerationResult(
+        result = GenerationResult(
             text=text,
             input_tokens=input_tokens if type(input_tokens) is int and input_tokens >= 0 else None,
             output_tokens=output_tokens if type(output_tokens) is int and output_tokens >= 0 else None,
@@ -176,7 +197,18 @@ class BedrockProvider(LLMProvider):
                 else "other" if stop_reason is not None else None
             ),
             content_block_types=content_block_types,
+            latency_ms=latency_ms,
+            http_status_code=http_status_code,
         )
+        logger.info(
+            "Bedrock inference returned: input_tokens=%s output_tokens=%s "
+            "stop_reason=%s latency_ms=%s",
+            result.input_tokens,
+            result.output_tokens,
+            result.stop_reason,
+            result.latency_ms,
+        )
+        return result
 
 
 def build_provider(settings: Settings) -> LLMProvider:

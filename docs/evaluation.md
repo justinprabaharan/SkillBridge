@@ -45,6 +45,8 @@ AWS's [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/) and
 
 These rates apply only to standard on-demand token input/output in the selected Region, before tax. They do not assume Flex, Priority, Batch, Reserved, cross-Region/inference-profile routing, caching, or other AWS charges. AWS prices can change; recheck the published rate and tier immediately before any separately approved execution.
 
+At the published output rate, increasing an output cap from 2,048 to 4,096 tokens adds at most about **$0.00052 per invocation** if all 2,048 additional tokens are generated, or **$0.00155 across three calls**. Relative to the approved 1,024-token pilot cap, a 4,096-token cap would add at most about **$0.00232 across three calls** under the same full-use assumption. Billing is based on actual generated tokens, not the configured cap; the approved pilot budget and its 1,024-token cap are unchanged by this estimate.
+
 ## AWS account access readiness checklist
 
 Public findings:
@@ -137,7 +139,7 @@ Pilot limits and current non-executing preflight estimates (2026-12-01):
 - Input limits: **4,000 estimated tokens per case** and **8,000 estimated tokens aggregate**. The preflight blocks if any individual estimate or their aggregate exceeds those limits. A 1.5× margin is conservative, not a proven upper bound.
 - Output: maximum **1,024 tokens per invocation**, **3,072 total**, enforced through the Converse request's `maxTokens`.
 - Timeout: **60 seconds** for each connect and read timeout on the one permitted attempt. This is not a separate end-to-end deadline.
-- Retry: **none** for the pilot (`total_max_attempts=1`); stop after the first failed case. The application's normal Bedrock provider default remains three total SDK attempts outside this pilot runner.
+- Retry: **none** for the pilot (`total_max_attempts=1`); stop after the first failed case. The application provider also uses one SDK attempt for every Bedrock request.
 - The current estimated cost is **$0.001207206**: estimated input cost `6,874 × $0.063 / 1,000,000 = $0.000433062`, plus maximum output cost `3,072 × $0.252 / 1,000,000 = $0.000774144`. Using the full 8,000-input / 3,072-output token budgets yields **$0.001278144**. The preflight enforces the configured $0.02 budget against both its estimate and token-limit cost calculation.
 - The **US$0.02 is an estimate, not a guaranteed maximum AWS charge**. The approximate tokenizer can undercount actual Nova input tokens; post-response usage arrives after that invocation has already incurred charges, and AWS billing may include other applicable charges. Output `maxTokens` alone does not cap total spend. Actual input/output usage is reported from provider metadata when present; absent usage is `null`/unknown, never zero, and stops further calls. Actual token cost is reported only when usage is complete.
 - Because no exact local tokenizer or true billing cap is available, the residual cost risk was explicitly accepted by the owner for this pilot only. Live execution still requires the separate `--cost-risk-acceptance ACCEPT_ESTIMATED_COST_RISK` gate together with all other approvals. That flag does not turn the estimate into a hard charge limit.

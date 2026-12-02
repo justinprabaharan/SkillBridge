@@ -93,9 +93,26 @@ def test_valid_analysis_and_weighted_score() -> None:
     assert [(r.classification, r.weight) for r in result.requirements] == [
         ("full", 2.0), ("partial", 2.0), ("missing", 1.0)
     ]
-    assert result.requirements[0].evidence == "Built Python services"
+    assert result.requirements[0].evidence == "Built Python services; SQL"
     assert result.requirements[2].evidence is None
     assert result.skills_to_develop[0].skill == "AWS"
+
+
+def test_prompt_schema_keeps_public_evidence_references_only() -> None:
+    provider = StubProvider(json.dumps(response()))
+    analyze_documents(provider, "Built Python services; SQL", "Python SQL AWS", "r", "j")
+
+    system_prompt, user_prompt = provider.prompts[0]
+    requirement_schema = json.loads(user_prompt)["schema"]["$defs"]["RequirementAssessment"]
+    properties = requirement_schema["properties"]
+    assert "evidence_reference" in properties
+    assert set(properties).isdisjoint({
+        "source_document_id", "chunk_id", "start_offset", "end_offset", "evidence_type",
+        "evidence_source",
+    })
+    assert "professional experience" in system_prompt
+    assert "personal projects" in system_prompt
+    assert "chunk-local" in system_prompt
 
 
 def test_extracts_json_from_fences_and_harmless_surrounding_text() -> None:
@@ -113,9 +130,23 @@ def test_extracts_json_from_fences_and_harmless_surrounding_text() -> None:
 def test_individual_classifications(classification: str, score: float) -> None:
     data = response()
     data["requirements"] = [
-        item("Python", "required", classification, None if classification == "missing" else "Python")
+        item(
+            "Python",
+            "required",
+            classification,
+            None if classification == "missing"
+            else "Built Python services" if classification == "full"
+            else "Python",
+        )
     ]
-    assert analyze(data).alignment_score == score
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "No Python experience." if classification == "missing" else "Built Python services; SQL",
+        "Python SQL AWS",
+        "resume",
+        "job",
+    )
+    assert result.alignment_score == score
 
 
 def test_missing_assessment_does_not_infer_candidate_inability() -> None:
@@ -159,7 +190,7 @@ def test_scoring_rejects_invalid_policy_and_empty_list() -> None:
 
 @pytest.mark.parametrize(
     "change",
-    ["duplicate", "empty", "classification", "evidence", "extra", "missing-evidence", "missing-field", "wrong-type"],
+    ["duplicate", "empty", "classification", "evidence", "extra", "missing-field", "wrong-type"],
 )
 def test_invalid_structured_output_is_rejected(change: str) -> None:
     data = response()
@@ -177,8 +208,6 @@ def test_invalid_structured_output_is_rejected(change: str) -> None:
         del data["resume_recommendations"]
     elif change == "wrong-type":
         data["requirements"] = "Python"
-    else:
-        data["requirements"][0]["evidence"] = None
     with pytest.raises(AnalysisOutputError):
         analyze(data)
 
@@ -333,7 +362,7 @@ def test_chunk_offsets_resolve_the_public_evidence_quote() -> None:
         "r",
         "j",
     )
-    assert result.requirements[0].evidence == "Python"
+    assert result.requirements[0].evidence == "Built Python services"
 
 
 def test_evidence_reference_is_presented_as_a_complete_bullet() -> None:
@@ -344,6 +373,11 @@ def test_evidence_reference_is_presented_as_a_complete_bullet() -> None:
         start_offset=3,
         end_offset=source.index("Angular") + len("Angular"),
     )
+    data["requirements"][0].update({
+        "skill": "Angular",
+        "normalized_skill": "angular",
+        "description": "Angular interface development",
+    })
     result = analyze_documents(
         StubProvider(json.dumps(data)), source, "Angular", "r", "j"
     )
@@ -409,7 +443,7 @@ def test_version_does_not_substitute_for_required_experience_duration(
     }]
 
     result = analyze_documents(
-        StubProvider(json.dumps(data)), resume,
+        StubProvider(json.dumps(data)), f"PROFESSIONAL EXPERIENCE\n{resume}",
         "Angular 16 or later and 5 years of professional experience", "r", "j",
     )
 
@@ -543,7 +577,7 @@ def test_alternative_skills_heading_with_referenced_inline_evidence() -> None:
         evidence_chunks=chunks, evidence_owner_id="owner",
     )
     assert result.requirements[0].classification == "partial"
-    assert result.requirements[0].evidence == "React"
+    assert result.requirements[0].evidence == source
     assert "does not establish work experience" in result.requirements[0].explanation.lower()
 
 
@@ -638,12 +672,12 @@ def test_evidence_offsets_resolve_against_exact_lf_and_crlf_chunk_text(
 
 
 def test_unicode_offsets_use_the_canonical_python_string_coordinates() -> None:
-    source = "Built 🧑🏽‍💻 tools for résumé services"
+    source = "Built 🧑🏽‍💻 Python tools for résumé services"
     chunks = chunk_text(
         [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
     )
     chunk = chunks[0]
-    quote = "🧑🏽‍💻"
+    quote = "🧑🏽‍💻 Python"
     start = chunk.text.index(quote)
     provider = StubProvider(json.dumps(referenced_response(
         document_id="r",
@@ -662,7 +696,7 @@ def test_unicode_offsets_use_the_canonical_python_string_coordinates() -> None:
         evidence_owner_id="owner",
     )
 
-    assert result.requirements[0].evidence == quote
+    assert result.requirements[0].evidence == source
     assert json.loads(provider.prompts[0][1])["resume_chunks"][0]["text"] == source
 
 
@@ -694,23 +728,23 @@ def test_duplicate_passages_are_addressed_by_distinct_chunk_ids() -> None:
     prompt = json.loads(provider.prompts[0][1])
     assert prompt["resume_chunks"][0]["text"] == prompt["resume_chunks"][1]["text"]
     assert prompt["resume_chunks"][0]["chunk_id"] != prompt["resume_chunks"][1]["chunk_id"]
-    assert result.requirements[0].evidence == "Python"
+    assert result.requirements[0].evidence == "Python engineer"
 
 
 def test_overlap_passage_can_be_resolved_from_the_referenced_chunk() -> None:
     chunks = chunk_text(
-        [(None, "abcdefghijklmnopqr")],
+        [(None, "abcdefghijkl Python")],
         "r",
         DocumentType.RESUME,
         owner_id="owner",
-        chunk_size=8,
+        chunk_size=12,
         overlap=3,
     )
+    cited_chunk = next(chunk for chunk in chunks if "Python" in chunk.text)
     data = referenced_response(
-        document_id="r",
-        chunk_id=chunks[1].id,
-        start_offset=0,
-        end_offset=3,
+        document_id="r", chunk_id=cited_chunk.id,
+        start_offset=cited_chunk.text.index("Python"),
+        end_offset=cited_chunk.text.index("Python") + len("Python"),
     )
 
     result = analyze_documents(
@@ -723,7 +757,7 @@ def test_overlap_passage_can_be_resolved_from_the_referenced_chunk() -> None:
         evidence_owner_id="owner",
     )
 
-    assert result.requirements[0].evidence == "fgh"
+    assert result.requirements[0].evidence == cited_chunk.text
 
 
 def test_repeated_analysis_rechecks_the_same_canonical_source() -> None:
@@ -751,7 +785,7 @@ def test_repeated_analysis_rechecks_the_same_canonical_source() -> None:
     )
 
     assert first.model_dump() == second.model_dump()
-    assert first.requirements[0].evidence == second.requirements[0].evidence == "Python"
+    assert first.requirements[0].evidence == second.requirements[0].evidence == "Python engineer"
     assert provider.prompts[0] == provider.prompts[1]
 
 
@@ -774,7 +808,7 @@ def test_legacy_quote_only_evidence_remains_supported_for_selected_chunks() -> N
         evidence_owner_id="owner",
     )
 
-    assert result.requirements[0].evidence == "Python"
+    assert result.requirements[0].evidence == "Python engineer"
 
 
 @pytest.mark.parametrize(
@@ -897,6 +931,656 @@ def test_chunk_boundary_evidence_is_rejected() -> None:
         )
 
 
+def test_professional_section_metadata_is_prompted_and_returned_from_source() -> None:
+    source = (
+        "PERSONAL PROJECTS\nBuilt a JavaScript demo.\n\n"
+        "PROFESSIONAL EXPERIENCE\nBuilt JavaScript services."
+    )
+    chunks = chunk_text(
+        [(3, source)], "r", DocumentType.RESUME, owner_id="owner", filename="resume.pdf"
+    )
+    professional = next(
+        chunk for chunk in chunks if chunk.section_type == "professional_experience"
+    )
+    data = referenced_response(
+        document_id="r",
+        chunk_id=professional.id,
+        start_offset=professional.text.index("Built JavaScript services."),
+        end_offset=professional.text.index("Built JavaScript services.") + len("Built JavaScript services."),
+    )
+    data["requirements"][0].update({
+        "skill": "JavaScript",
+        "normalized_skill": "javascript",
+        "description": "Professional JavaScript experience",
+    })
+    provider = StubProvider(json.dumps(data))
+
+    result = analyze_documents(
+        provider, source, "Professional JavaScript experience", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner", evidence_filename="resume.pdf",
+    )
+
+    prompt = json.loads(provider.prompts[0][1])
+    prompt_source = next(
+        chunk for chunk in prompt["resume_chunks"] if chunk["chunk_id"] == professional.id
+    )
+    assert prompt_source["filename"] == "resume.pdf"
+    assert prompt_source["page_number"] == 3
+    assert prompt_source["section"] == "PROFESSIONAL EXPERIENCE"
+    assessment = result.requirements[0]
+    assert assessment.classification == "full"
+    assert assessment.evidence_source is not None
+    assert assessment.evidence_source.section_type == "professional_experience"
+    assert assessment.evidence_source.chunk_id == professional.id
+
+
+@pytest.mark.parametrize(
+    ("section", "section_type"),
+    [
+        ("PERSONAL PROJECTS", "personal_projects"),
+        ("EDUCATION", "education"),
+        ("CERTIFICATIONS", "certifications"),
+        ("TECHNICAL SKILLS", "skills"),
+    ],
+)
+def test_non_employment_sections_do_not_prove_professional_experience(
+    section: str,
+    section_type: str,
+) -> None:
+    source = f"{section}\nPython"
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=chunk.text.index("Python"),
+        end_offset=chunk.text.index("Python") + len("Python"),
+    )
+    data["requirements"][0].update({
+        "skill": "Python",
+        "normalized_skill": "python",
+        "description": "5 years of professional Python experience",
+    })
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        source,
+        "5 years of professional Python experience",
+        "r",
+        "j",
+        evidence_chunks=chunks,
+        evidence_owner_id="owner",
+    )
+
+    assessment = result.requirements[0]
+    assert assessment.classification == "partial"
+    assert assessment.evidence_source is not None
+    assert assessment.evidence_source.section_type == section_type
+    assert "professional experience" not in assessment.explanation.lower() or (
+        "not professional experience" in assessment.explanation.lower()
+        or "does not establish professional" in assessment.explanation.lower()
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "heading",
+        "passage",
+        "skill",
+        "description",
+        "citation",
+        "expected_classification",
+        "expected_section_type",
+    ),
+    [
+        (
+            "PROFESSIONAL SUMMARY",
+            "Managed office inventory while my professional experience lists Python.",
+            "Python",
+            "professional Python experience",
+            "Managed office inventory while my professional experience lists Python.",
+            "partial",
+            "other",
+        ),
+        (
+            "TECHNICAL SKILLS",
+            "Python, FastAPI",
+            "Python",
+            "professional experience using Python and FastAPI",
+            "Python, FastAPI",
+            "partial",
+            "skills",
+        ),
+        (
+            "PERSONAL PROJECTS",
+            "Built a personal project using AWS Lambda.",
+            "AWS",
+            "professional AWS experience operating production cloud services",
+            "Built a personal project using AWS Lambda.",
+            "partial",
+            "personal_projects",
+        ),
+        (
+            "PROFESSIONAL EXPERIENCE",
+            "Built and maintained services using Python and FastAPI for customer applications.",
+            "Python and FastAPI",
+            "professional Python and FastAPI experience",
+            "Built and maintained services using Python and FastAPI for customer applications.",
+            "full",
+            "professional_experience",
+        ),
+        (
+            "PROFESSIONAL EXPERIENCE",
+            "Managed office inventory.",
+            "Python",
+            "professional Python experience",
+            "Managed office inventory.",
+            "missing",
+            None,
+        ),
+        (
+            "UNCLASSIFIED NOTES",
+            "Managed office inventory while my professional experience lists Python.",
+            "Python",
+            "professional Python experience",
+            "Managed office inventory while my professional experience lists Python.",
+            "partial",
+            None,
+        ),
+        (
+            "EMPLOYMENT HISTORY",
+            "Built Python services for customer applications.",
+            "Python",
+            "professional Python experience",
+            "Built Python services for customer applications.",
+            "full",
+            "professional_experience",
+        ),
+    ],
+)
+def test_professional_experience_requires_validated_professional_section(
+    heading: str,
+    passage: str,
+    skill: str,
+    description: str,
+    citation: str,
+    expected_classification: str,
+    expected_section_type: str | None,
+) -> None:
+    source = f"{heading}\n{passage}"
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = next(chunk for chunk in chunks if citation in chunk.text)
+    start = chunk.text.index(citation)
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=start,
+        end_offset=start + len(citation),
+    )
+    data["requirements"][0].update({
+        "skill": skill,
+        "normalized_skill": skill.casefold(),
+        "description": description,
+    })
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        source,
+        description,
+        "r",
+        "j",
+        evidence_chunks=chunks,
+        evidence_owner_id="owner",
+    )
+
+    assessment = result.requirements[0]
+    assert assessment.classification == expected_classification
+    assert result.alignment_score == {
+        "full": 100,
+        "partial": 50,
+        "missing": 0,
+    }[expected_classification]
+    if expected_classification == "missing":
+        assert assessment.evidence is None
+        assert assessment.evidence_reference is None
+        assert assessment.evidence_source is None
+    else:
+        assert assessment.evidence == citation
+        assert assessment.evidence_source is not None
+        assert assessment.evidence_source.document_id == "r"
+        assert assessment.evidence_source.section_type == expected_section_type
+        assert assessment.evidence_source.chunk_id == chunk.id
+
+
+def test_similar_technology_and_unrelated_valid_quote_cannot_support_a_claim() -> None:
+    source = "PROFESSIONAL EXPERIENCE\nUsed JavaScript in browser applications."
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    start = chunk.text.index("Used JavaScript")
+    end = start + len("Used JavaScript in browser applications.")
+    data = response()
+    data["requirements"] = [
+        {
+            **item("Java", "required", "full", None),
+            "evidence_reference": {
+                "source_document_id": "r", "chunk_id": chunk.id,
+                "start_offset": start, "end_offset": end,
+                "evidence_type": "direct",
+            },
+        },
+        {
+            **item("JavaScript", "required", "full", None),
+            "evidence_reference": {
+                "source_document_id": "r", "chunk_id": chunk.id,
+                "start_offset": start, "end_offset": end,
+                "evidence_type": "direct",
+            },
+        },
+    ]
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source,
+        "Java and JavaScript development", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    assert [(entry.skill, entry.classification, entry.evidence) for entry in result.requirements] == [
+        ("Java", "missing", None),
+        ("JavaScript", "full", "Used JavaScript in browser applications."),
+    ]
+
+
+def test_unrelated_span_is_replaced_with_matching_skill_evidence_from_same_chunk() -> None:
+    source = (
+        "PROFESSIONAL EXPERIENCE\nBuilt JavaScript dashboards. "
+        "Maintained Python services."
+    )
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    start = chunk.text.index("JavaScript")
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=start,
+        end_offset=start + len("JavaScript"),
+    )
+    data["requirements"][0].update({
+        "skill": "Python",
+        "normalized_skill": "python",
+        "description": "Python development",
+    })
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source, "Python development", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    assert result.requirements[0].classification == "full"
+    assert "maintained python services" in result.requirements[0].evidence.lower()
+    assert "JavaScript" not in result.requirements[0].evidence
+
+
+def test_professional_section_cannot_be_described_as_a_personal_project() -> None:
+    source = "PROFESSIONAL EXPERIENCE\nBuilt Python services."
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=chunk.text.index("Python"),
+        end_offset=chunk.text.index("Python") + len("Python"),
+    )
+    data["requirements"][0]["explanation"] = (
+        "The candidate completed a personal project using Python."
+    )
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source, "Python development", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    assert result.requirements[0].classification == "full"
+    assert "personal project" not in result.requirements[0].explanation.lower()
+    assert "Professional Experience" in result.requirements[0].explanation
+
+
+def test_skill_list_overrules_model_missing_but_stays_limited() -> None:
+    source = "TECHNICAL SKILLS\nReact"
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    data = response()
+    data["requirements"] = [item("React", "required", "missing", None)]
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source, "React experience", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    requirement = result.requirements[0]
+    assert requirement.classification == "partial"
+    assert requirement.evidence == "React"
+    assert requirement.evidence_source is not None
+    assert requirement.evidence_source.section_type == "skills"
+    assert "does not establish demonstrated experience" in requirement.explanation
+
+
+@pytest.mark.parametrize("model_output", ["cited", "unrelated", "missing", "no_reference"])
+def test_pilot_python_fastapi_evidence_survives_model_output(model_output: str) -> None:
+    source = (
+        "Professional Experience\n"
+        "Northstar Systems - Backend Engineer, 2022-2024: Built and maintained production "
+        "services using Python and FastAPI on AWS. Operated AWS Lambda and S3 for deployed customer workloads."
+    )
+    job = (
+        "Backend Engineer\nRequired: build and maintain production APIs with Python and FastAPI; "
+        "professional AWS experience operating production cloud services."
+    )
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    chunk = chunks[0]
+    skill = "build and maintain production APIs with Python and FastAPI"
+    python = item(skill, "required", "missing" if model_output == "missing" else "full", None)
+    if model_output in {"cited", "unrelated"}:
+        quote = "Python and FastAPI" if model_output == "cited" else "AWS Lambda"
+        start = chunk.text.index(quote)
+        python["evidence_reference"] = {
+            "source_document_id": "r", "chunk_id": chunk.id,
+            "start_offset": start, "end_offset": start + len(quote), "evidence_type": "direct",
+        }
+    aws = item("professional AWS experience operating production cloud services", "required", "full", None)
+    start = chunk.text.index("AWS Lambda")
+    aws["evidence_reference"] = {
+        "source_document_id": "r", "chunk_id": chunk.id,
+        "start_offset": start, "end_offset": start + len("AWS Lambda"), "evidence_type": "direct",
+    }
+    provider = StubProvider(json.dumps({
+        "requirements": [python, aws], "resume_recommendations": [], "skills_to_develop": [],
+    }))
+
+    result = analyze_documents(provider, source, job, "r", "j", evidence_chunks=chunks, evidence_owner_id="owner")
+
+    prompt = json.loads(provider.prompts[0][1])
+    assert prompt["resume_chunks"][0]["text"] == chunk.text
+    assert prompt["resume_chunks"][0]["section_type"] == "professional_experience"
+    assert prompt["job_description"] == job
+    assert [requirement.classification for requirement in result.requirements] == ["full", "full"]
+    assert result.alignment_score == 100
+    assert "Python and FastAPI" in result.requirements[0].evidence
+    assert result.requirements[0].evidence_source.chunk_id == chunk.id
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Skills\nPython", ("partial", "missing")),
+        ("Personal Projects\nBuilt a personal project using FastAPI on AWS.", ("partial", "partial")),
+        ("Professional Experience\nBuilt and maintained production services using Python on AWS.", ("partial", "partial")),
+        ("Professional Experience\nBuilt services without Python and FastAPI or AWS.", ("missing", "missing")),
+        ("Professional Experience\nPython and FastAPI are not used; AWS is not used.", ("missing", "missing")),
+    ],
+)
+def test_pilot_missing_assessments_use_only_verified_section_evidence(source: str, expected: tuple[str, str]) -> None:
+    skill = "build and maintain production APIs with Python and FastAPI"
+    job = f"Required: {skill}; professional AWS experience operating production cloud services."
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    data = {
+        "requirements": [
+            item(skill, "required", "missing", None),
+            item("professional AWS experience operating production cloud services", "required", "missing", None),
+        ],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert tuple(requirement.classification for requirement in result.requirements) == expected
+    for requirement in result.requirements:
+        if requirement.classification == "missing":
+            assert requirement.evidence is None
+        else:
+            assert requirement.evidence_source is not None
+            assert requirement.evidence in chunks[0].text
+
+
+def test_missing_one_technology_does_not_hide_independently_supported_aws() -> None:
+    source = "Professional Experience\nBuilt and maintained production services using Python on AWS."
+    job = "Required: build and maintain production APIs with Python and FastAPI; professional AWS experience."
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    chunk = chunks[0]
+    aws = item("AWS", "required", "full", "AWS")
+    aws["description"] = "professional AWS experience"
+    data = {
+        "requirements": [
+            item("build and maintain production APIs with Python and FastAPI", "required", "full", None),
+            aws,
+        ],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    data["requirements"][0]["evidence_reference"] = {
+        "source_document_id": "r", "chunk_id": chunk.id,
+        "start_offset": chunk.text.index("AWS"), "end_offset": chunk.text.index("AWS") + 3,
+        "evidence_type": "direct",
+    }
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert [entry.classification for entry in result.requirements] == ["partial", "full"]
+    assert result.alignment_score == 75
+
+
+@pytest.mark.parametrize("classification", ["full", "partial"])
+def test_uncited_unsupported_model_claim_is_not_accepted(classification: str) -> None:
+    data = {
+        "requirements": [item("Kubernetes", "required", classification, None)],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), "Professional Experience\nBuilt Python services.",
+        "Kubernetes required", "r", "j",
+    )
+    assert result.requirements[0].classification == "missing"
+    assert result.requirements[0].evidence is None
+
+
+def test_fallback_does_not_assume_additional_requirements_or_negated_use() -> None:
+    skill = "Python/FastAPI"
+    job = "Python/FastAPI with 5 years of professional experience."
+    data = {
+        "requirements": [{**item(skill, "required", "missing", None), "description": job}],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    source = "Professional Experience\nBuilt and maintained production services using Python and FastAPI on AWS."
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert result.requirements[0].classification == "partial"
+
+    source = "Professional Experience\nDid not build and maintain production services using Python and FastAPI."
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    data["requirements"][0]["description"] = skill
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert result.requirements[0].classification != "full"
+
+
+def test_compact_professional_requirement_matches_separately_written_technologies() -> None:
+    source = "Professional Experience: Built and maintained production services using Python and FastAPI on AWS."
+    job = "Required: professional Python/FastAPI production experience."
+    skill = "professional Python/FastAPI production experience"
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    data = {
+        "requirements": [item(skill, "required", "missing", None)],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert result.requirements[0].classification == "full"
+    assert result.requirements[0].evidence_source.section_type == "professional_experience"
+
+
+def test_personal_aws_citation_does_not_establish_professional_aws_experience() -> None:
+    source = "Personal Projects\nDeployed a personal demo to AWS Lambda."
+    job = "professional AWS experience operating production cloud services"
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    data = {
+        "requirements": [{**item("AWS", "required", "full", "AWS Lambda"), "description": job}],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert result.requirements[0].classification == "partial"
+    assert result.requirements[0].evidence_source.section_type == "personal_projects"
+
+
+def test_combined_skill_mention_does_not_inherit_unrelated_professional_work() -> None:
+    source = "Professional Experience\nBuilt Java services while learning Python and FastAPI."
+    job = "Python/FastAPI production experience"
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    data = {
+        "requirements": [item("Python/FastAPI", "required", "full", "Python and FastAPI")],
+        "resume_recommendations": [], "skills_to_develop": [],
+    }
+    result = analyze_documents(StubProvider(json.dumps(data)), source, job, "r", "j", evidence_chunks=chunks)
+    assert result.requirements[0].classification == "partial"
+
+
+def test_pilot_analysis_endpoint_uses_all_uploaded_chunks_and_verified_evidence(
+    monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient,
+) -> None:
+    monkeypatch.setattr(api, "documents", {})
+    monkeypatch.setattr(api, "chunks", ChunkStore())
+    monkeypatch.setattr(api, "analyses", {})
+    monkeypatch.setattr(api, "document_versions", {})
+
+    class PilotProvider(LLMProvider):
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompt = json.loads(user_prompt)
+            chunk = next(c for c in prompt["resume_chunks"] if c["section_type"] == "professional_experience")
+            start = chunk["text"].index("AWS Lambda")
+            python = item("build and maintain production APIs with Python and FastAPI", "required", "full", None)
+            aws = item("professional AWS experience operating production cloud services", "required", "full", None)
+            for requirement in (python, aws):
+                requirement["evidence_reference"] = {
+                    "source_document_id": chunk["document_id"], "chunk_id": chunk["chunk_id"],
+                    "start_offset": start, "end_offset": start + len("AWS Lambda"), "evidence_type": "direct",
+                }
+            return GenerationResult(json.dumps({
+                "requirements": [python, aws], "resume_recommendations": [], "skills_to_develop": [],
+            }), stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", PilotProvider())
+    source = (
+        "Skills\nPython\n\nProfessional Experience\nNorthstar Systems - Backend Engineer, 2022-2024: "
+        "Built and maintained production services using Python and FastAPI on AWS. "
+        "Operated AWS Lambda and S3 for deployed customer workloads."
+    )
+    job = (
+        "Backend Engineer\nRequired: build and maintain production APIs with Python and FastAPI; "
+        "professional AWS experience operating production cloud services."
+    )
+    resume = loopback_client.post("/api/documents/resume", files={"file": ("r.txt", source.encode())}).json()
+    job_document = loopback_client.post("/api/documents/jobs", files={"file": ("j.txt", job.encode())}).json()
+    result = loopback_client.post(f"/api/analysis/{job_document['id']}", params={"resume_id": resume["id"]})
+    assert result.status_code == 200
+    body = result.json()
+    assert body["alignment_score"] == 100
+    assert [entry["classification"] for entry in body["requirements"]] == ["full", "full"]
+    assert body["requirements"][0]["evidence_source"]["section_type"] == "professional_experience"
+    assert "Python and FastAPI" in body["requirements"][0]["evidence"]
+
+
+def test_missing_employment_duration_is_not_calculated_from_resume_dates() -> None:
+    source = "PROFESSIONAL EXPERIENCE\nBuilt Python services for Acme (2020-2023)."
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=chunk.text.index("Python"),
+        end_offset=chunk.text.index("Python") + len("Python"),
+    )
+    data["requirements"][0]["description"] = (
+        "5 years of professional Python experience"
+    )
+
+    provider = StubProvider(json.dumps(data))
+    result = analyze_documents(
+        provider, source,
+        "5 years of professional Python experience", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    assert result.requirements[0].classification == "partial"
+    assert "does not establish the required 5 years" in result.requirements[0].explanation
+    assert "2020-2023" in json.loads(provider.prompts[0][1])["resume"]
+
+
+def test_conflicting_duration_and_date_evidence_is_acknowledged() -> None:
+    source = (
+        "PROFESSIONAL EXPERIENCE\n"
+        "Python services at Acme, 2020-2023, 3 years of Python experience.\n"
+        "Python services at Acme, 2021-2024, 5 years of Python experience."
+    )
+    chunks = chunk_text(
+        [(None, source)], "r", DocumentType.RESUME, owner_id="owner"
+    )
+    chunk = chunks[0]
+    data = referenced_response(
+        document_id="r",
+        chunk_id=chunk.id,
+        start_offset=chunk.text.index("Python"),
+        end_offset=chunk.text.index("Python") + len("Python"),
+    )
+    data["requirements"][0]["description"] = (
+        "5 years of professional Python experience"
+    )
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source,
+        "5 years of professional Python experience", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+
+    assert result.requirements[0].classification == "partial"
+    assert "conflicting or ambiguous" in result.requirements[0].explanation
+    assert "tenure was not calculated" in result.requirements[0].explanation
+
+
+def test_model_cannot_add_a_requirement_absent_from_the_selected_job() -> None:
+    data = response()
+    data["requirements"] = [item("Kubernetes", "required", "missing", None)]
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze_documents(
+            StubProvider(json.dumps(data)),
+            "Python",
+            "Required: Python",
+            "r",
+            "j",
+        )
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "unsupported_job_requirement"
+
+
+def test_model_cannot_forge_public_source_metadata() -> None:
+    data = response()
+    data["requirements"] = [item("Python", "required", "full", "Built Python services")]
+    data["requirements"][0]["evidence_source"] = {
+        "document_id": "r", "filename": "other.txt", "page_number": 99,
+        "section": "PROFESSIONAL EXPERIENCE",
+        "section_type": "professional_experience", "chunk_id": "r-forged",
+    }
+
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze(data)
+
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "model_supplied_source_metadata"
+
+
 def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient) -> None:
     monkeypatch.setattr(api, "documents", {})
     monkeypatch.setattr(api, "chunks", ChunkStore())
@@ -989,6 +1673,59 @@ def test_endpoint_reports_bedrock_token_limit_without_exposing_output(
     assert "2048" in caplog.text
     assert "SECRET" not in caplog.text
     assert bedrock.converse.call_count == 1
+
+
+def test_endpoint_accepts_complete_analysis_larger_than_previous_token_cap(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    loopback_client: TestClient,
+) -> None:
+    monkeypatch.setattr(api, "documents", {})
+    monkeypatch.setattr(api, "chunks", ChunkStore())
+    settings = Settings(
+        _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
+    )
+    monkeypatch.setattr(api, "provider", BedrockProvider(settings))
+    data = response()
+    data["requirements"] = []
+    for index in range(60):
+        skill = f"Skill {index}"
+        requirement = item(skill, "required", "missing", None)
+        requirement["description"] = f"The role needs {skill}; " + "qualification detail " * 5
+        requirement["explanation"] = f"No resume evidence for {skill}; " + "evidence detail " * 5
+        data["requirements"].append(requirement)
+    data["resume_recommendations"] = []
+    data["skills_to_develop"] = []
+    generated_json = json.dumps(data)
+    assert len(generated_json) > 8192
+
+    bedrock = Mock()
+    bedrock.converse.return_value = {
+        "output": {"message": {"content": [{"text": generated_json}]}},
+        "stopReason": "end_turn",
+        "usage": {"inputTokens": 1200, "outputTokens": 3000},
+    }
+    monkeypatch.setattr("app.providers.boto3.client", Mock(return_value=bedrock))
+    client = loopback_client
+    resume = client.post(
+        "/api/documents/resume", files={"file": ("r.txt", b"SECRET_RESUME")}
+    ).json()["id"]
+    job_text = " ".join(f"Skill {index}" for index in range(60))
+    job = client.post(
+        "/api/documents/jobs", files={"file": ("j.txt", job_text.encode())}
+    ).json()["id"]
+
+    with caplog.at_level("INFO", logger="app.providers"):
+        result = client.post(f"/api/analysis/{job}", params={"resume_id": resume})
+
+    assert result.status_code == 200
+    assert len(result.json()["requirements"]) == 60
+    assert bedrock.converse.call_args.kwargs["inferenceConfig"]["maxTokens"] == 4096
+    assert "input_tokens=1200" in caplog.text
+    assert "output_tokens=3000" in caplog.text
+    assert "latency_ms=" in caplog.text
+    assert "SECRET_RESUME" not in caplog.text
+    assert "SECRET_JOB" not in caplog.text
 
 
 def test_schema_diagnostics_do_not_log_untrusted_field_names(

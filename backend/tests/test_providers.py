@@ -36,18 +36,35 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return client
 
 
-def test_converse_payload_and_result(settings: Settings, client: Mock) -> None:
+def test_converse_payload_and_result(
+    settings: Settings,
+    client: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "app.providers.perf_counter_ns",
+        Mock(side_effect=[1_000_000, 126_000_000]),
+    )
     client.converse.return_value = {
         "output": {"message": {"content": [{"text": "Hello"}, {"text": " world"}]}},
         "stopReason": "end_turn",
         "usage": {"inputTokens": 12, "outputTokens": 2},
+        "ResponseMetadata": {"HTTPStatusCode": 200},
     }
 
-    result = build_provider(settings).generate("System instruction", "Synthetic user input")
+    with caplog.at_level("INFO", logger="app.providers"):
+        result = build_provider(settings).generate("System instruction", "Synthetic user input")
 
     assert (result.text, result.input_tokens, result.output_tokens) == ("Hello world", 12, 2)
     assert result.stop_reason == "end_turn"
     assert result.content_block_types == (("text",), ("text",))
+    assert result.latency_ms == 125
+    assert result.http_status_code == 200
+    assert "input_tokens=12" in caplog.text
+    assert "output_tokens=2" in caplog.text
+    assert "latency_ms=125" in caplog.text
+    assert "Synthetic user input" not in caplog.text
     client.converse.assert_called_once_with(
         modelId="example-model",
         system=[{"text": "System instruction"}],
@@ -59,7 +76,7 @@ def test_converse_payload_and_result(settings: Settings, client: Mock) -> None:
     assert kwargs["region_name"] == "us-east-1"
     assert kwargs["config"].connect_timeout == 12
     assert kwargs["config"].read_timeout == 12
-    assert kwargs["config"].retries == {"mode": "standard", "total_max_attempts": 3}
+    assert kwargs["config"].retries == {"mode": "standard", "total_max_attempts": 1}
 
 
 def test_omits_optional_temperature_and_usage(settings: Settings, client: Mock) -> None:
@@ -203,6 +220,25 @@ def test_default_bedrock_settings_use_deterministic_generation(
         "maxTokens": 4096,
         "temperature": 0,
     }
+    assert boto3.client.call_args.kwargs["config"].retries == {
+        "mode": "standard",
+        "total_max_attempts": 1,
+    }
+
+
+@pytest.mark.parametrize("max_tokens", [4096, 10_000])
+def test_nova_lite_supported_output_token_limits(
+    settings: Settings,
+    max_tokens: int,
+) -> None:
+    settings.bedrock_model_id = "amazon.nova-lite-v1:0"
+    assert BedrockProvider(settings, max_output_tokens=max_tokens).max_output_tokens == max_tokens
+
+
+def test_nova_lite_rejects_output_limit_above_model_maximum(settings: Settings) -> None:
+    settings.bedrock_model_id = "amazon.nova-lite-v1:0"
+    with pytest.raises(ValueError, match="cannot exceed 10000"):
+        BedrockProvider(settings, max_output_tokens=10_001)
 
 
 def test_bedrock_pilot_limits_override_attempt_timeout_and_output(
@@ -265,61 +301,37 @@ def offline_aws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("responses", "expected_attempts", "error"),
+    ("status", "code", "error"),
     [
-        ([429, 200], 2, None),
-        ([429, 429, 429, 200], 3, "throttled"),
-        ([500, 200], 2, None),
-        ([403, 200], 1, "access denied"),
-        ([400, 200], 1, "rejected the request"),
+        (429, "ThrottlingException", "throttled"),
+        (500, "InternalServerException", "service request failed"),
+        (403, "AccessDeniedException", "access denied"),
+        (400, "ValidationException", "rejected the request"),
     ],
 )
-def test_sdk_retry_policy_offline(
+def test_sdk_does_not_retry_inference_failures_offline(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     offline_aws: None,
-    responses: list[int],
-    expected_attempts: int,
-    error: str | None,
+    status: int,
+    code: str,
+    error: str,
 ) -> None:
-    errors = {
-        429: "ThrottlingException",
-        500: "InternalServerException",
-        403: "AccessDeniedException",
-        400: "ValidationException",
-    }
-    replies = [
-        aws_response(status, {"message": "synthetic error"}, errors[status])
-        if status != 200
-        else aws_response(
-            200,
-            {
-                "output": {"message": {"role": "assistant", "content": [{"text": "OK"}]}},
-                "stopReason": "end_turn",
-                "usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2},
-                "metrics": {"latencyMs": 1},
-            },
-        )
-        for status in responses
-    ]
-    send = Mock(side_effect=replies)
+    send = Mock(return_value=aws_response(status, {"message": "synthetic error"}, code))
     monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", send)
-    if error:
-        with pytest.raises(ProviderError, match=error):
-            BedrockProvider(settings).generate("system", "user")
-    else:
-        assert BedrockProvider(settings).generate("system", "user").text == "OK"
-    assert send.call_count == expected_attempts
+    with pytest.raises(ProviderError, match=error):
+        BedrockProvider(settings).generate("system", "user")
+    assert send.call_count == 1
 
 
-def test_sdk_retries_timeout_offline(
+def test_sdk_does_not_retry_timeout_offline(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, offline_aws: None
 ) -> None:
     send = Mock(side_effect=ReadTimeoutError(endpoint_url="https://example.invalid", error="timeout"))
     monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", send)
     with pytest.raises(ProviderError, match="timed out"):
         BedrockProvider(settings).generate("system", "user")
-    assert send.call_count == 3
+    assert send.call_count == 1
 
 
 def test_pilot_retry_limit_makes_only_one_attempt_offline(
@@ -361,7 +373,7 @@ def test_environment_one_attempt_is_effective_before_request_and_offline(
     assert send.call_count == 1
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
+@pytest.mark.parametrize("value", ["0", "-1", "2", "invalid"])
 def test_invalid_environment_attempt_count_is_rejected(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("BEDROCK_MAX_ATTEMPTS", value)
     with pytest.raises(ValueError):

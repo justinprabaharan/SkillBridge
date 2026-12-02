@@ -22,7 +22,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
 cd backend
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+$env:LLM_PROVIDER = "mock"
+$env:ENVIRONMENT = "development"
+$env:CORS_ORIGINS = "http://127.0.0.1:5173"
 python -m app.dev_server --reload
 ```
 
@@ -31,14 +33,15 @@ In another terminal:
 ```powershell
 cd frontend
 npm.cmd install
-npm.cmd run dev
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+npm.cmd run dev -- --port 5173 --strictPort
 ```
 
 Run the backend from `backend` so its `.env` is loaded. Environment variables override the file. `LLM_PROVIDER=mock` is the default and does not create an AWS client. Mock mode provides a clearly labeled literal-word comparison and generic interview guidance, **not AI analysis or question answering**; it cannot reliably assess skill gaps, experience, or suitability. Bedrock mode uses the existing provider for analysis and chat. Never put credentials in the example file or source. Use synthetic documents only during development; do not send real personal documents to Bedrock without explicit approval.
 
 The supported assignment-demo mode is **local-only**, not a production deployment. The backend launcher binds to `127.0.0.1:8000`, disables Uvicorn proxy-header processing, and rejects host or proxy-header options. Vite dev and preview bind to `127.0.0.1` and reject host overrides that would expose them. Do not bypass these launchers or change their configuration to use LAN binding or public hosting, or expose either server through reverse proxies, tunnels, port forwarding, or published container ports.
 
-Open `http://localhost:5173`. The frontend uses `http://localhost:8000` by default; set `VITE_API_BASE_URL` before starting Vite to use another local backend origin, for example `$env:VITE_API_BASE_URL = "http://localhost:8000"`. Vite embeds this value at build time; restart the dev server or rebuild after changing it. The frontend sends `X-Development-User: development-user` on API requests. This header is spoofable and is **not authentication**. The backend accepts it only in `ENVIRONMENT=development` (the default) over loopback peer connections, and rejects known forwarding headers, including when a live provider is configured. A local proxy or tunnel that strips forwarding headers can make remote requests appear to originate from loopback; peer-address checking cannot eliminate this risk. Shared or production deployment requires a separate real-authentication design. `CORS_ORIGINS` is a comma-separated list of allowed frontend origins and defaults to `http://localhost:5173`; update it when using a different local hostname or port, then restart the backend.
+Open `http://127.0.0.1:5173`. The commands above explicitly select mock mode and match the browser origin to CORS, even if environment settings differ. If either port is in use, do not stop another user's process; free the port with its owner's permission or use a separately configured loopback instance. The frontend uses `http://localhost:8000` by default; set `VITE_API_BASE_URL` before starting Vite to use another local backend origin. Vite embeds this value at build time; restart the dev server or rebuild after changing it. The frontend sends `X-Development-User: development-user` on API requests. This header is spoofable and is **not authentication**. The backend accepts it only in `ENVIRONMENT=development` (the default) over loopback peer connections, and rejects known forwarding headers, including when a live provider is configured. A local proxy or tunnel that strips forwarding headers can make remote requests appear to originate from loopback; peer-address checking cannot eliminate this risk. Shared or production deployment requires a separate real-authentication design. `CORS_ORIGINS` is a comma-separated list of allowed frontend origins and defaults to `http://localhost:5173`; update it when using a different local hostname or port, then restart the backend.
 
 ### Using the application
 
@@ -57,7 +60,7 @@ From `frontend`, run `npm.cmd test` to check the local-only server configuration
 
 For the owner-selected configuration set `LLM_PROVIDER=bedrock`, `AWS_REGION=ap-southeast-2`, and `BEDROCK_MODEL_ID=amazon.nova-lite-v1:0`. The example file supplies the region and model but keeps mock mode enabled; both values must be nonempty for Bedrock or the backend fails at startup. Model availability, prerequisites, Marketplace/subscription requirements, quotas, and routing vary by model and account. Check [model support and regions](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html) and your account's Bedrock access before using it.
 
-`BEDROCK_TIMEOUT_SECONDS` (default 30) applies separately to connection and socket reads, not to the total operation; credential resolution, attempts, and backoff can make the overall wait longer. `BEDROCK_MAX_ATTEMPTS` is the total SDK attempt limit, including the first request (default 3, minimum 1). `BEDROCK_MAX_OUTPUT_TOKENS` defaults to 4096 in code. `BEDROCK_TEMPERATURE` defaults to 0 and is sent to the model; set a value from 0 to 1 only when the selected model supports it. Model-specific limits may be narrower.
+`BEDROCK_TIMEOUT_SECONDS` (default 30) applies separately to connection and socket reads, not to the total operation. Bedrock inference uses exactly one SDK attempt; automatic retries are disabled. `BEDROCK_MAX_OUTPUT_TOKENS` defaults to 4096 in code. AWS currently lists a 10,000-token output maximum for Nova Lite. `BEDROCK_TEMPERATURE` defaults to 0 and is sent to the model; set a value from 0 to 1 only when the selected model supports it.
 
 Copying `backend/.env.example` explicitly sets `BEDROCK_MAX_OUTPUT_TOKENS=1024` for the owner-selected pilot, overriding the 4096 code default. Do not increase the pilot limit for a live request without separate approval.
 
@@ -70,14 +73,13 @@ Only after separate owner authorization, start a fresh PowerShell session at the
 $env:LLM_PROVIDER = "bedrock"
 $env:AWS_REGION = Read-Host "Approved AWS region"
 $env:BEDROCK_MODEL_ID = Read-Host "Approved Bedrock model ID"
-$env:BEDROCK_MAX_ATTEMPTS = "1"
 Set-Location backend
 python -c "from app.config import get_settings; from app.providers import BedrockProvider, build_provider; p = build_provider(get_settings()); assert isinstance(p, BedrockProvider) and p.max_attempts == 1, 'One-attempt Bedrock configuration required'; print('Bedrock SDK total attempts:', p.max_attempts)"
 ```
 
 The verification constructs no SDK client, resolves no credentials, and makes no AWS call. Stop if it fails. In the same session, start the backend with `python -m app.dev_server` only when authorized. Each analysis or chat submission is a separate inference request: the limit is **one SDK attempt per submission**, not a session-wide request cap. The application does not retry or fall back automatically; stop after a failure rather than resubmitting unless separately authorized. Close the shell to discard the temporary environment.
 
-For structured analysis, 4096 output tokens is a reasonable starting budget rather than the 2048 that truncated the reported response. Each job requirement needs several fields and usually an evidence reference, and the schema does not cap the number of requirements or suggestions, so no fixed budget guarantees completion. Larger budgets can increase cost; review model limits and obtain separate owner approval before any live request or change to a previously approved pilot budget. Token-limit and other incomplete responses fail with a sanitized 502 and safe diagnostic category, not a partial analysis.
+For structured analysis, 4096 output tokens is a reasonable starting budget rather than the 2048-token limit that produced the recorded `max_tokens` stop. AWS currently lists Nova Lite's maximum as 10,000 output tokens, so 4096 is supported. Each requirement needs several fields and usually an evidence reference, and the schema does not cap the number of requirements or suggestions; no fixed budget guarantees completion. At the published Sydney standard output rate of $0.252 per million tokens, the maximum incremental output charge from raising a 2,048-token cap to 4,096 is about $0.00052 per call, or $0.00155 over three calls if all additional tokens are generated. Actual charges depend on tokens used, not the configured cap. Larger budgets require separate owner approval before any live request or change to the separately approved 1,024-token pilot setting. Token-limit and other incomplete responses fail with a sanitized 502, never a partial analysis.
 
 Boto3 uses the standard AWS credential provider chain: explicitly configured environment credentials, shared AWS credentials/configuration (including profiles), or role credentials when running on AWS, among other supported sources. It never uses credentials from application source. The chosen identity needs `bedrock:InvokeModel` on the selected model or inference profile and any required underlying resources; IAM, organization policies, model access and region availability must all permit the request. Inference profiles can route across regions and may require additional permissions: review the applicable AWS documentation and your data residency requirements.
 
@@ -138,4 +140,4 @@ The ingestion pipeline is upload -> validation -> extraction -> normalization ->
 
 Embeddings, vector databases, RAG, LangChain/LangGraph, agents, and tool calling remain deferred. Document storage is process-local; persistence and authentication remain future enhancements.
 
-See [docs/architecture.md](docs/architecture.md), [docs/decisions.md](docs/decisions.md), [docs/evaluation.md](docs/evaluation.md), [docs/production-readiness.md](docs/production-readiness.md), and [docs/ai-development-workflow.md](docs/ai-development-workflow.md).
+See the [demo script](docs/demo-script.md), [demo limitations](docs/demo-limitations.md), [architecture](docs/architecture.md), [engineering decisions](docs/decisions.md), [evaluation](docs/evaluation.md), [production readiness](docs/production-readiness.md), and [AI development workflow](docs/ai-development-workflow.md).

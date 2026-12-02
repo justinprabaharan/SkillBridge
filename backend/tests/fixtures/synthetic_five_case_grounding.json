@@ -1,0 +1,133 @@
+[
+  {
+    "id": "professional-pair",
+    "resume_filename": "case-1-resume.txt",
+    "job_filename": "case-1-job.txt",
+    "resume": "PROFESSIONAL EXPERIENCE\nBackend Engineer (synthetic role)\nBuilt and maintained production APIs using Python and FastAPI.",
+    "job": "Required: Python backend development in professional experience. Required: FastAPI backend development in professional experience.",
+    "requirements": [
+      {
+        "skill": "Python",
+        "description": "Python backend development in professional experience.",
+        "classification": "full",
+        "evidence": "Built and maintained production APIs using Python and FastAPI.",
+        "section": "PROFESSIONAL EXPERIENCE",
+        "section_type": "professional_experience",
+        "explanation": "The cited professional work demonstrates Python."
+      },
+      {
+        "skill": "FastAPI",
+        "description": "FastAPI backend development in professional experience.",
+        "classification": "full",
+        "evidence": "Built and maintained production APIs using Python and FastAPI.",
+        "section": "PROFESSIONAL EXPERIENCE",
+        "section_type": "professional_experience",
+        "explanation": "The cited professional work demonstrates FastAPI."
+      }
+    ],
+    "score": 100.0
+  },
+  {
+    "id": "aws-project-only",
+    "resume_filename": "case-2-resume.txt",
+    "job_filename": "case-2-job.txt",
+    "resume": "PERSONAL PROJECTS\nBuilt a prototype API using AWS Lambda and Amazon S3 for a personal project.",
+    "job": "Required: professional AWS cloud experience building and operating production services.",
+    "requirements": [
+      {
+        "skill": "AWS",
+        "description": "Professional AWS cloud experience building and operating production services.",
+        "classification": "partial",
+        "evidence": "Built a prototype API using AWS Lambda and Amazon S3 for a personal project.",
+        "section": "PERSONAL PROJECTS",
+        "section_type": "personal_projects",
+        "explanation": "The cited passage is personal-project evidence and does not establish professional employment or its duration."
+      }
+    ],
+    "score": 50.0
+  },
+  {
+    "id": "skills-only",
+    "resume_filename": "case-3-resume.txt",
+    "job_filename": "case-3-job.txt",
+    "resume": "TECHNICAL SKILLS\nPython, FastAPI",
+    "job": "Required: Python backend development. Required: FastAPI backend development.",
+    "requirements": [
+      {
+        "skill": "Python",
+        "description": "Python backend development.",
+        "classification": "partial",
+        "evidence": "Python, FastAPI",
+        "section": "TECHNICAL SKILLS",
+        "section_type": "skills",
+        "explanation": "The skill is listed; this passage does not establish work experience."
+      },
+      {
+        "skill": "FastAPI",
+        "description": "FastAPI backend development.",
+        "classification": "partial",
+        "evidence": "Python, FastAPI",
+        "section": "TECHNICAL SKILLS",
+        "section_type": "skills",
+        "explanation": "The skill is listed; this passage does not establish work experience."
+      }
+    ],
+    "score": 50.0
+  },
+  {
+    "id": "python-professional-only",
+    "resume_filename": "case-4-resume.txt",
+    "job_filename": "case-4-job.txt",
+    "resume": "PROFESSIONAL EXPERIENCE\nBackend Engineer (synthetic role)\nBuilt internal automation tools using Python.",
+    "job": "Required: Python backend development in professional experience. Required: FastAPI backend development in professional experience.",
+    "requirements": [
+      {
+        "skill": "Python",
+        "description": "Python backend development in professional experience.",
+        "classification": "full",
+        "evidence": "Built internal automation tools using Python.",
+        "section": "PROFESSIONAL EXPERIENCE",
+        "section_type": "professional_experience",
+        "explanation": "The cited professional work demonstrates Python."
+      },
+      {
+        "skill": "FastAPI",
+        "description": "FastAPI backend development in professional experience.",
+        "classification": "missing",
+        "evidence": null,
+        "section": null,
+        "section_type": null,
+        "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+      }
+    ],
+    "score": 50.0
+  },
+  {
+    "id": "neither-demonstrated",
+    "resume_filename": "case-5-resume.txt",
+    "job_filename": "case-5-job.txt",
+    "resume": "PROFESSIONAL EXPERIENCE\nOperations work (synthetic)\nMaintained spreadsheet reporting workflows.",
+    "job": "Required: Python backend development. Required: FastAPI backend development.",
+    "requirements": [
+      {
+        "skill": "Python",
+        "description": "Python backend development.",
+        "classification": "missing",
+        "evidence": null,
+        "section": null,
+        "section_type": null,
+        "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+      },
+      {
+        "skill": "FastAPI",
+        "description": "FastAPI backend development.",
+        "classification": "missing",
+        "evidence": null,
+        "section": null,
+        "section_type": null,
+        "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+      }
+    ],
+    "score": 0.0
+  }
+]

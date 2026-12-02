@@ -116,6 +116,7 @@ function App() {
         <span className="eyebrow">SKILLBRIDGE AI</span>
         <h1>Understand your fit. Discover your next steps.</h1>
         <p>Compare one resume with multiple job descriptions for career preparation.</p>
+        <p className="notice">Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, not AI; the active result mode is shown after analysis.</p>
       </header>
       <section aria-labelledby="documents-heading">
         <h2 id="documents-heading">Your documents</h2>
@@ -130,6 +131,7 @@ function App() {
         <button type="button" disabled={pending !== null || !resume || !job}
           onClick={() => void run("analysis", async () => {
             setResult(null);
+            setChat(null);
             setResult(await analyzeDocuments(resumeId, jobId));
           })}>{pending === "analysis" ? "Analyzing..." : "Analyze selected job"}</button>
       </section>
@@ -144,7 +146,7 @@ function App() {
               <p>Based on {resume?.filename} and {job?.filename}.</p>
               {result.mode === "mock"
                 ? <p>This is not AI analysis. Shared words do not prove skills or experience; missing words do not prove a gap. Review every line manually.</p>
-                : <p>This score measures alignment, not your probability of being hired. Review AI output against the documents.</p>}
+                : <p>This score measures alignment, not your probability of being hired. Assessments with evidence show a source-verified excerpt, but its interpretation is not independently fact-checked; recommendations are suggestions, not candidate evidence. Review all AI output against the documents.</p>}
             </div>
             {result.mode === "ai" && <strong className="percentage">{result.alignment_score}%</strong>}
           </div>
@@ -160,8 +162,16 @@ function App() {
                     <article className="assessment" key={`${item.normalized_skill}-${index}`}>
                       <div className="assessment-title"><h4>{item.skill}</h4>{result.mode === "ai" && <span className="badge">{item.importance}</span>}</div>
                       {result.mode === "ai" && <p>{item.description}</p>}
-                      {item.evidence ? <blockquote><strong>Resume evidence</strong><br />{item.evidence}</blockquote>
-                        : <p>No supporting evidence found by this check.</p>}
+                      {item.evidence ? <blockquote><strong>{result.mode === "mock" ? "Shared word in resume" : "Resume evidence"}</strong><br />{item.evidence}</blockquote>
+                        : <p>{result.mode === "mock" ? "No shared word found by this check." : "No supporting evidence found by this check."}</p>}
+                      {result.mode === "ai" && item.evidence_source && (
+                        <p className="source-reference">
+                          Source: {item.evidence_source.filename ?? "selected resume"}
+                          {item.evidence_source.page_number ? `, page ${item.evidence_source.page_number}` : ""}
+                          {item.evidence_source.section ? `, ${item.evidence_source.section}` : ""}
+                          {`, chunk ${item.evidence_source.chunk_id}`}
+                        </p>
+                      )}
                       <p><strong>Assessment:</strong> {item.explanation}</p>
                     </article>
                   ))}</div>
@@ -180,6 +190,7 @@ function App() {
       <section className="card chat" aria-labelledby="chat-heading">
         <h2 id="chat-heading">Ask about {job?.filename ?? "the selected job"}</h2>
         <p>Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation.</p>
+        {result?.mode === "mock" && <p>Mock chat is illustrative and does not reliably answer questions.</p>}
         {!result && <p>Analyze the selected job and resume before asking a question.</p>}
         <form onSubmit={(event) => {
           event.preventDefault();
@@ -196,9 +207,9 @@ function App() {
           </button>
         </form>
         {chat && <div className="chat-answer" aria-live="polite">
-          <h3>Answer for {job?.filename}</h3>
+          <h3>{result?.mode === "mock" ? "Illustrative mock response" : "Answer"} for {job?.filename}</h3>
           <p>{chat.answer}</p>
-          {chat.evidence.length > 0 && <details><summary>Retrieved document excerpts (not verified citations)</summary>
+          {chat.evidence.length > 0 && <details><summary>Retrieved document excerpts (source-verified; not proof that every answer claim is supported)</summary>
             {chat.evidence.map((item) => <blockquote key={item.chunk_id}><strong>{item.source}</strong><br />{item.quote}</blockquote>)}</details>}
         </div>}
       </section>
