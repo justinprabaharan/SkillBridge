@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"
     aws_region: str | None = None
     bedrock_model_id: str | None = None
+    bedrock_max_attempts: int = Field(default=3, ge=1)
     bedrock_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     bedrock_max_output_tokens: int = Field(default=4096, ge=1)
     bedrock_temperature: float | None = Field(default=0, ge=0, le=1, allow_inf_nan=False)

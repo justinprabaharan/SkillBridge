@@ -1,7 +1,9 @@
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import struct
+from threading import Event
 import zipfile
 
 import fitz
@@ -13,15 +15,17 @@ import app.main as api
 import app.identity as identity
 from app.config import Settings
 from app.analysis import AnalysisOutputError
-from app.providers import GenerationResult, ProviderError
+from app.providers import BedrockProvider, GenerationResult, MockProvider, ProviderError
 from app.store import ChunkStore
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient) -> TestClient:
     monkeypatch.setattr(api, "documents", {})
     monkeypatch.setattr(api, "chunks", ChunkStore())
-    return TestClient(api.app)
+    monkeypatch.setattr(api, "analyses", {})
+    monkeypatch.setattr(api, "document_versions", {})
+    return loopback_client
 
 
 def make_pdf(text: str, page_count: int = 1) -> bytes:
@@ -385,12 +389,34 @@ def test_text_without_extractable_content_is_rejected(client: TestClient) -> Non
     assert response.json()["detail"] == "No readable text was found in the document."
 
 
-def upload(client: TestClient, endpoint: str, owner: str, text: str) -> dict[str, object]:
+def upload(
+    client: TestClient,
+    endpoint: str,
+    owner: str,
+    text: str,
+    replaces_document_id: str | None = None,
+) -> dict[str, object]:
+    data = {"replaces_document_id": replaces_document_id} if replaces_document_id else None
     response = client.post(
         endpoint,
         headers={"X-Development-User": owner},
         files={"file": ("document.txt", text.encode("utf-8"))},
+        data=data,
     )
+    assert response.status_code == 200
+    return response.json()
+
+
+def mock_analysis(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, owner: str, resume_id: object, job_id: object,
+) -> dict:
+    with monkeypatch.context() as context:
+        context.setattr(api, "provider", MockProvider())
+        response = client.post(
+            f"/api/analysis/{job_id}",
+            headers={"X-Development-User": owner},
+            params={"resume_id": resume_id},
+        )
     assert response.status_code == 200
     return response.json()
 
@@ -412,7 +438,7 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(
                     "explanation": "Python is mentioned.",
                 }],
                 "resume_recommendations": [], "skills_to_develop": [],
-            }))
+            }), stop_reason="end_turn")
 
     monkeypatch.setattr(api, "provider", Provider())
     resume_one = upload(
@@ -473,10 +499,11 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(
             "question": "Python experience",
             "resume_id": resume_two["id"],
             "job_id": job_two["id"],
+            "analysis": analysis.json(),
         },
     )
     assert chat.status_code == 200
-    assert {item["document_id"] for item in chat.json()["evidence"]} == {resume_two["id"]}
+    assert {item["document_id"] for item in chat.json()["evidence"]} == {resume_two["id"], job_two["id"]}
 
     assert client.post(
         f"/api/analysis/{job_one['id']}",
@@ -560,6 +587,23 @@ def test_development_identity_fails_closed_outside_development(
     assert response.json()["detail"] == "Authenticated identity is not configured."
 
 
+def test_development_identity_rejects_remote_and_forwarded_requests(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(identity, "get_settings", lambda: Settings(_env_file=None, environment="development", llm_provider="bedrock"))
+    assert TestClient(api.app).get("/api/documents").status_code == 403
+
+    async def remote_app(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("192.0.2.1", 50000)}
+        await api.app(scope, receive, send)
+
+    assert TestClient(remote_app).get("/api/documents").status_code == 403
+    for header in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP"):
+        assert client.get("/api/documents", headers={header: "127.0.0.1"}).status_code == 403
+    assert client.get("/api/documents").status_code == 200
+
+
 def test_malformed_docx_archive_with_document_entries_is_rejected(client: TestClient) -> None:
     malformed = BytesIO()
     with zipfile.ZipFile(malformed, "w") as archive:
@@ -611,7 +655,7 @@ def test_validation_error_logs_only_locations_and_types(
             return GenerationResult(json.dumps({
                 "requirements": [{"skill": "SECRET-RESUME-VALUE", "importance": 12345}],
                 "resume_recommendations": [], "skills_to_develop": [],
-            }))
+            }), stop_reason="end_turn")
 
     with caplog.at_level(logging.ERROR, logger="app.main"):
         response = analyze_with_provider(client, monkeypatch, Provider())
@@ -647,3 +691,645 @@ def test_generic_analysis_value_error_does_not_log_message(
     assert "stage=analysis_output_processing" in record.getMessage()
     assert "SECRET-MODEL-TEXT" not in caplog.text
     assert record.exc_info is None
+
+
+def test_mock_two_job_workflow_is_scoped_and_honest(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api, "provider", MockProvider())
+    def no_aws(*args: object, **kwargs: object) -> None:
+        pytest.fail("Mock workflow must not create an AWS client.")
+    monkeypatch.setattr("app.providers.boto3.client", no_aws)
+    resume = upload(client, "/api/documents/resume", "owner", "Built Python APIs. Worked with PostgreSQL.")
+    first = upload(client, "/api/documents/jobs", "owner", "- Python APIs\n- Kubernetes")
+    second = upload(client, "/api/documents/jobs", "owner", "- PostgreSQL\n- Terraform")
+    headers = {"X-Development-User": "owner"}
+    listed = client.get("/api/documents", headers=headers).json()
+    assert {item["id"] for item in listed} == {resume["id"], first["id"], second["id"]}
+
+    responses = [
+        client.post(f"/api/analysis/{job['id']}", params={"resume_id": resume["id"]}, headers=headers)
+        for job in (first, second)
+    ]
+    assert all(response.status_code == 200 for response in responses)
+    first_result, second_result = (response.json() for response in responses)
+    assert first_result["mode"] == second_result["mode"] == "mock"
+    assert first_result["alignment_score"] is None and second_result["alignment_score"] is None
+    assert first_result["job_id"] == first["id"]
+    assert second_result["job_id"] == second["id"]
+    assert {item["skill"] for item in first_result["requirements"]} == {"Python APIs", "Kubernetes"}
+    assert {item["skill"] for item in second_result["requirements"]} == {"PostgreSQL", "Terraform"}
+    assert first_result["requirements"][0]["evidence"] == "Python"
+    assert first_result["requirements"][1]["evidence"] is None
+    for job, analysis, expected, excluded in ((first, first_result, "Kubernetes", "Terraform"), (second, second_result, "Terraform", "Kubernetes")):
+        for question in (
+            "What skills am I missing for this role?",
+            "How does my experience align with this job?",
+            "What are my strongest matching skills?",
+            "What are my weaknesses for this position?",
+            "What should I prepare for the interview?",
+        ):
+            response = client.post("/api/chat", headers=headers, json={
+                "resume_id": resume["id"], "job_id": job["id"], "question": question, "analysis": analysis,
+            })
+            assert response.status_code == 200
+            answer = response.json()["answer"]
+            assert "not AI analysis" in answer and "cannot assess experience" in answer
+            assert expected in answer and excluded not in answer
+
+
+def test_chat_sends_only_selected_owned_documents_to_provider(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompts.append((system_prompt, json.loads(user_prompt)))
+            return GenerationResult(
+                "Resume evidence: Python. Job requirement: Python APIs.",
+                stop_reason="end_turn",
+            )
+
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    first = upload(client, "/api/documents/jobs", "owner", "Python APIs")
+    second = upload(client, "/api/documents/jobs", "owner", "Terraform deployment")
+    other = upload(client, "/api/documents/jobs", "other", "private job")
+    headers = {"X-Development-User": "owner"}
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    monkeypatch.setattr(api, "provider", Provider())
+    for job, analysis in ((first, first_analysis), (second, second_analysis), (first, first_analysis)):
+        response = client.post("/api/chat", headers=headers, json={
+            "resume_id": resume["id"], "job_id": job["id"], "question": "Interview preparation?",
+            "analysis": analysis,
+        })
+        assert response.status_code == 200
+        system, prompt = prompts[-1]
+        assert "Do not invent" in system and "insufficient" in system
+        assert prompt["question"] == "Interview preparation?"
+        assert prompt["retrieved_evidence"] == response.json()["evidence"]
+        assert {item["document_id"] for item in prompt["retrieved_evidence"]} == {resume["id"], job["id"]}
+    for resume_id, job_id in ((resume["id"], other["id"]), (first["id"], second["id"]), (resume["id"], resume["id"])):
+        assert client.post("/api/chat", headers=headers, json={
+            "resume_id": resume_id, "job_id": job_id, "question": "Test",
+            "analysis": first_analysis,
+        }).status_code == 404
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": first["id"], "question": "   ",
+        "analysis": first_analysis,
+    }).status_code == 422
+    assert len(prompts) == 3
+
+
+def test_chat_retrieves_bounded_selected_evidence_and_returns_matching_references(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompts.append((system_prompt, json.loads(user_prompt)))
+            return GenerationResult("Grounded answer.", stop_reason="end_turn")
+
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume evidence. " * 200)
+    job = upload(client, "/api/documents/jobs", "owner", "Python job requirement. " * 200)
+    upload(client, "/api/documents/jobs", "owner", "Python OTHER_JOB_SECRET")
+    upload(client, "/api/documents/resume", "other", "Python OTHER_USER_SECRET")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    monkeypatch.setattr(api, "provider", Provider())
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis,
+    })
+    assert response.status_code == 200
+    system, prompt = prompts[0]
+    evidence = response.json()["evidence"]
+    assert prompt["retrieved_evidence"] == evidence
+    assert set(prompt) == {"question", "retrieved_evidence"}
+    assert {item["document_id"] for item in evidence} == {resume["id"], job["id"]}
+    assert len(evidence) <= 6 and sum(len(item["quote"]) for item in evidence) <= 5400
+    originals = {chunk["id"]: chunk["text"] for document in (resume, job) for chunk in document["chunks"]}
+    for item in evidence:
+        assert item["quote"] == originals[item["chunk_id"]]
+        assert "document.txt" in item["source"] and item["chunk_id"] in item["source"]
+    assert "OTHER_JOB_SECRET" not in json.dumps(prompt)
+    assert "OTHER_USER_SECRET" not in json.dumps(prompt)
+    assert "Do not infer or invent years of experience" in system and "insufficient" in system
+    assert client.post("/api/chat", headers={"X-Development-User": "other"}, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis,
+    }).status_code == 404
+    assert len(prompts) == 1
+
+
+def test_chat_without_lexical_evidence_says_so_without_calling_provider(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python developer")
+    job = upload(client, "/api/documents/jobs", "owner", "Python role")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            pytest.fail("No-evidence chat must not call the provider.")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Kubernetes", "analysis": analysis,
+    })
+    assert response.status_code == 200
+    assert response.json()["evidence"] == []
+    assert "No relevant excerpts" in response.json()["answer"]
+    assert "do not prove" in response.json()["answer"]
+
+
+def test_chat_passes_job_only_evidence_to_bedrock_adapter_offline(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python developer")
+    job = upload(client, "/api/documents/jobs", "owner", "Kubernetes required")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    calls = []
+
+    class BedrockClient:
+        def converse(self, **kwargs: object) -> dict:
+            calls.append(kwargs)
+            return {
+                "output": {"message": {"content": [{"text": "No resume evidence was retrieved."}]}},
+                "stopReason": "end_turn",
+            }
+
+    monkeypatch.setattr("app.providers.boto3.client", lambda *args, **kwargs: BedrockClient())
+    monkeypatch.setattr(api, "provider", BedrockProvider(Settings(
+        _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
+    )))
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Kubernetes", "analysis": analysis,
+    })
+    assert response.status_code == 200
+    assert response.json()["answer"] == "No resume evidence was retrieved."
+    payload = calls[0]
+    sent = json.loads(payload["messages"][0]["content"][0]["text"])
+    assert sent["retrieved_evidence"] == response.json()["evidence"]
+    assert {item["document_id"] for item in sent["retrieved_evidence"]} == {job["id"]}
+    assert "If evidence is insufficient, say so" in payload["system"][0]["text"]
+    assert "Do not infer or invent years of experience" in payload["system"][0]["text"]
+
+
+@pytest.mark.parametrize(("endpoint", "replaced_type"), [
+    ("/api/documents/resume", "resume"), ("/api/documents/jobs", "job"),
+])
+def test_replacement_during_chat_rejects_stale_retrieval(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, endpoint: str, replaced_type: str,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Original Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Original Python job")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    started, release = Event(), Event()
+
+    class BlockingProvider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            started.set()
+            assert release.wait(timeout=10)
+            return GenerationResult("Stale answer.", stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", BlockingProvider())
+    payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis}
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(client.post, "/api/chat", headers={"X-Development-User": "owner"}, json=payload)
+        try:
+            assert started.wait(timeout=10)
+            replaced = resume if replaced_type == "resume" else job
+            upload(client, endpoint, "owner", "Replacement Python", replaces_document_id=replaced["id"])
+        finally:
+            release.set()
+        assert future.result(timeout=10).status_code == 409
+    assert client.post("/api/chat", headers={"X-Development-User": "owner"}, json=payload).status_code == 409
+
+
+def test_chat_rejects_missing_mismatched_forged_and_deleted_analysis(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    other_resume = upload(client, "/api/documents/resume", "owner", "Other resume")
+    first = upload(client, "/api/documents/jobs", "owner", "Python APIs")
+    second = upload(client, "/api/documents/jobs", "owner", "Terraform deployment")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    calls = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            calls.append(user_prompt)
+            return GenerationResult("Answer", stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    headers = {"X-Development-User": "owner"}
+    payload = {"resume_id": resume["id"], "job_id": first["id"], "question": "Test"}
+
+    assert client.post("/api/chat", headers=headers, json=payload).status_code == 422
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": None}).status_code == 422
+    assert client.post("/api/chat", headers=headers, json={
+        **payload, "job_id": second["id"], "analysis": analysis,
+    }).status_code == 409
+    assert client.post("/api/chat", headers=headers, json={
+        **payload, "resume_id": other_resume["id"], "analysis": analysis,
+    }).status_code == 409
+    forged = {**analysis, "job_id": second["id"]}
+    assert client.post("/api/chat", headers=headers, json={
+        **payload, "job_id": second["id"], "analysis": forged,
+    }).status_code == 409
+    tampered = {**analysis, "resume_recommendations": ["Invented advice"]}
+    assert client.post("/api/chat", headers=headers, json={
+        **payload, "analysis": tampered,
+    }).status_code == 409
+    assert client.post("/api/chat", headers={"X-Development-User": "other"}, json={
+        **payload, "analysis": analysis,
+    }).status_code == 404
+    assert client.delete(f"/api/documents/{first['id']}", headers=headers).status_code == 204
+    assert not api.analyses
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": analysis}).status_code == 404
+    assert not calls
+
+
+def test_chat_rejects_superseded_analysis(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Python APIs")
+    old = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    updated = api.AnalysisResponse.model_validate({
+        **old, "resume_recommendations": ["Review the resume."],
+    })
+    monkeypatch.setattr(api, "provider", object())
+    monkeypatch.setattr(api, "analyze_documents", lambda *args, **kwargs: updated)
+    headers = {"X-Development-User": "owner"}
+    response = client.post(
+        f"/api/analysis/{job['id']}", headers=headers, params={"resume_id": resume["id"]},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        **updated.model_dump(mode="json"), "generation_id": response.json()["generation_id"],
+    }
+    assert response.json()["generation_id"] != old["generation_id"]
+    chat = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Test", "analysis": old,
+    })
+    assert chat.status_code == 409
+
+
+def test_replacing_resume_invalidates_only_its_owned_workflows(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Original Python resume")
+    unrelated_resume = upload(client, "/api/documents/resume", "owner", "Unrelated Java resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Python APIs")
+    unrelated_job = upload(client, "/api/documents/jobs", "owner", "Java systems")
+    other_resume = upload(client, "/api/documents/resume", "other", "Other user's Python resume")
+    other_job = upload(client, "/api/documents/jobs", "other", "Other user's Python role")
+    old_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    unrelated_analysis = mock_analysis(
+        client, monkeypatch, "owner", unrelated_resume["id"], unrelated_job["id"],
+    )
+    other_analysis = mock_analysis(client, monkeypatch, "other", other_resume["id"], other_job["id"])
+    unauthorized_replacement = client.post(
+        "/api/documents/resume",
+        headers={"X-Development-User": "owner"},
+        files={"file": ("document.txt", b"Unauthorized replacement")},
+        data={"replaces_document_id": other_resume["id"]},
+    )
+    assert unauthorized_replacement.status_code == 404
+    replacement = upload(
+        client, "/api/documents/resume", "owner", "Replacement Python resume",
+        replaces_document_id=resume["id"],
+    )
+
+    owner_document_ids = {
+        item["id"] for item in client.get("/api/documents", headers={"X-Development-User": "owner"}).json()
+    }
+    assert {resume["id"], replacement["id"]}.issubset(owner_document_ids)
+    monkeypatch.setattr(api, "provider", MockProvider())
+    headers = {"X-Development-User": "owner"}
+    old_chat = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": "Test", "analysis": old_analysis,
+    })
+    assert old_chat.status_code == 409
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": unrelated_resume["id"], "job_id": unrelated_job["id"],
+        "question": "Test", "analysis": unrelated_analysis,
+    }).status_code == 200
+    assert client.post("/api/chat", headers={"X-Development-User": "other"}, json={
+        "resume_id": other_resume["id"], "job_id": other_job["id"],
+        "question": "Test", "analysis": other_analysis,
+    }).status_code == 200
+
+    new_analysis = mock_analysis(client, monkeypatch, "owner", replacement["id"], job["id"])
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": replacement["id"], "job_id": job["id"],
+        "question": "Test", "analysis": new_analysis,
+    }).status_code == 200
+
+
+def test_replacing_job_invalidates_only_its_affected_workflow(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Original Python role")
+    unrelated_job = upload(client, "/api/documents/jobs", "owner", "Unrelated Java role")
+    old_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    unrelated_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], unrelated_job["id"])
+    replacement = upload(
+        client, "/api/documents/jobs", "owner", "Replacement Python role",
+        replaces_document_id=job["id"],
+    )
+
+    owner_document_ids = {
+        item["id"] for item in client.get(
+            "/api/documents", headers={"X-Development-User": "owner"},
+        ).json()
+    }
+    assert {job["id"], replacement["id"]}.issubset(owner_document_ids)
+    monkeypatch.setattr(api, "provider", MockProvider())
+    headers = {"X-Development-User": "owner"}
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": job["id"],
+        "question": "Test", "analysis": old_analysis,
+    }).status_code == 409
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": unrelated_job["id"],
+        "question": "Test", "analysis": unrelated_analysis,
+    }).status_code == 200
+
+    new_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], replacement["id"])
+    assert client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": replacement["id"],
+        "question": "Test", "analysis": new_analysis,
+    }).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "document_type"),
+    [
+        ("/api/documents/resume", "resume"),
+        ("/api/documents/jobs", "job"),
+    ],
+)
+def test_failed_replacement_upload_preserves_existing_analysis(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    document_type: str,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Python role")
+    replaced = resume if document_type == "resume" else job
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    monkeypatch.setattr(api, "provider", MockProvider())
+    # The malformed replacement must fail before its associated analysis is invalidated.
+    response = client.post(
+        endpoint,
+        headers={"X-Development-User": "owner"},
+        files={"file": ("broken.txt", b"\xff")},
+        data={"replaces_document_id": replaced["id"]},
+    )
+    assert response.status_code == 422
+    assert client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": job["id"],
+        "question": "Test", "analysis": analysis,
+    }).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "replaced_type"),
+    [("/api/documents/resume", "resume"), ("/api/documents/jobs", "job")],
+)
+@pytest.mark.parametrize("operation", ["replace", "delete"])
+def test_document_invalidation_during_analysis_rejects_stale_result(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, endpoint: str, replaced_type: str, operation: str,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Python role")
+    started, release = Event(), Event()
+
+    class BlockingProvider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            started.set()
+            assert release.wait(timeout=10), "Analysis was not released"
+            return GenerationResult(json.dumps({
+                "requirements": [{
+                    "skill": "Python", "normalized_skill": "python", "importance": "required",
+                    "description": "Python", "classification": "full", "evidence": "Python",
+                    "explanation": "Python is mentioned.",
+                }],
+                "resume_recommendations": [], "skills_to_develop": [],
+            }), stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", BlockingProvider())
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            client.post, f"/api/analysis/{job['id']}",
+            params={"resume_id": resume["id"]}, headers={"X-Development-User": "owner"},
+        )
+        try:
+            assert started.wait(timeout=10), "Analysis did not start"
+            replaced = resume if replaced_type == "resume" else job
+            if operation == "replace":
+                upload(client, endpoint, "owner", "Replacement", replaces_document_id=replaced["id"])
+            else:
+                assert client.delete(
+                    f"/api/documents/{replaced['id']}", headers={"X-Development-User": "owner"},
+                ).status_code == 204
+        finally:
+            release.set()
+        response = future.result(timeout=10)
+    assert response.status_code == 409
+    assert ("owner", resume["id"], job["id"]) not in api.analyses
+
+
+def test_generation_id_rejects_replay_even_with_identical_content(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python resume")
+    job = upload(client, "/api/documents/jobs", "owner", "Python role")
+    old = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    upload(client, "/api/documents/resume", "owner", "Replacement", replaces_document_id=resume["id"])
+    monkeypatch.setattr(api, "provider", MockProvider())
+    payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Test"}
+    headers = {"X-Development-User": "owner"}
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": old}).status_code == 409
+
+    current = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    assert old["generation_id"] != current["generation_id"]
+    assert {k: v for k, v in old.items() if k != "generation_id"} == {
+        k: v for k, v in current.items() if k != "generation_id"
+    }
+    missing = {k: v for k, v in current.items() if k != "generation_id"}
+    altered = {**current, "generation_id": "altered"}
+    for invalid in (old, missing, altered):
+        assert client.post("/api/chat", headers=headers, json={**payload, "analysis": invalid}).status_code == 409
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": current}).status_code == 200
+
+    newer = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    assert newer["generation_id"] != current["generation_id"]
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": current}).status_code == 409
+    assert client.post("/api/chat", headers=headers, json={**payload, "analysis": newer}).status_code == 200
+
+
+def test_ai_analysis_uses_each_selected_job_and_resume_evidence(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chats = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompt = json.loads(user_prompt)
+            if "question" in prompt:
+                chats.append(prompt)
+                return GenerationResult("Grounded answer.", stop_reason="end_turn")
+            job = prompt["job_description"]
+            skill = "Python" if "Python" in job else "Kubernetes"
+            matched = skill == "Python"
+            return GenerationResult(json.dumps({
+                "requirements": [{
+                    "skill": skill, "normalized_skill": skill.lower(), "importance": "required",
+                    "description": job, "classification": "full" if matched else "missing",
+                    "evidence": "Python APIs" if matched else None,
+                    "explanation": "Built Python APIs." if matched else "No Kubernetes experience documented.",
+                }],
+                "resume_recommendations": [],
+                "skills_to_develop": [] if matched else [{
+                    "skill": skill, "recommendation": "Study Kubernetes.",
+                    "rationale": "The job requires Kubernetes; resume evidence is not provided.",
+                }],
+            }), stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    resume = upload(client, "/api/documents/resume", "owner", "Built Python APIs.")
+    first = upload(client, "/api/documents/jobs", "owner", "Python APIs required")
+    second = upload(client, "/api/documents/jobs", "owner", "Kubernetes required")
+    headers = {"X-Development-User": "owner"}
+    analyses = [
+        client.post(f"/api/analysis/{job['id']}", params={"resume_id": resume["id"]}, headers=headers)
+        for job in (first, second)
+    ]
+    assert all(response.status_code == 200 for response in analyses)
+    first_result, second_result = (response.json() for response in analyses)
+    assert first_result["job_id"] == first["id"]
+    assert first_result["requirements"][0]["evidence"] == "Python APIs"
+    assert first_result["requirements"][0]["classification"] == "full"
+    assert second_result["job_id"] == second["id"]
+    assert second_result["requirements"][0]["skill"] == "Kubernetes"
+    assert second_result["requirements"][0]["classification"] == "missing"
+    assert second_result["requirements"][0]["evidence"] is None
+    assert second_result["skills_to_develop"][0]["skill"] == "Kubernetes"
+    for job, result in ((first, first_result), (second, second_result), (first, first_result)):
+        response = client.post("/api/chat", headers=headers, json={
+            "resume_id": resume["id"], "job_id": job["id"], "question": "What next?", "analysis": result,
+        })
+        assert response.status_code == 200
+        assert chats[-1]["question"] == "What next?"
+        assert chats[-1]["retrieved_evidence"] == response.json()["evidence"]
+        assert {item["document_id"] for item in chats[-1]["retrieved_evidence"]} == {resume["id"], job["id"]}
+
+
+def test_chat_provider_errors_and_incomplete_output_are_safe(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Python private-resume-content")
+    job = upload(client, "/api/documents/jobs", "owner", "Python")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    calls = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            calls.append(user_prompt)
+            raise ProviderError("Request timed out. private-resume-content")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Interview?", "analysis": analysis}
+    headers = {"X-Development-User": "owner"}
+    response = client.post("/api/chat", headers=headers, json=payload)
+    assert response.status_code == 502
+    assert "timed out" not in response.text
+    assert "private-resume-content" not in caplog.text
+    assert len(calls) == 1
+
+    class IncompleteProvider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            return GenerationResult("incomplete", stop_reason="max_tokens")
+
+    monkeypatch.setattr(api, "provider", IncompleteProvider())
+    assert client.post("/api/chat", headers=headers, json=payload).status_code == 502
+
+
+@pytest.mark.parametrize(("stop_reason", "status"), [
+    ("other", 502),
+    ("unexpected_reason", 502),
+    ("max_tokens", 502),
+    ("guardrail_intervened", 502),
+    ("content_filtered", 502),
+    ("model_context_window_exceeded", 502),
+    ("malformed_model_output", 502),
+    ("tool_use", 502),
+    ("end_turn", 200),
+    ("stop_sequence", 200),
+    (None, 502),
+])
+def test_chat_accepts_only_successful_stop_reasons(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, stop_reason: str | None, status: int,
+) -> None:
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            return GenerationResult("  Answer based on resume.  ", stop_reason=stop_reason)
+
+    resume = upload(client, "/api/documents/resume", "owner", "Python")
+    job = upload(client, "/api/documents/jobs", "owner", "Python")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    monkeypatch.setattr(api, "provider", Provider())
+    response = client.post(
+        "/api/chat", headers={"X-Development-User": "owner"},
+        json={"resume_id": resume["id"], "job_id": job["id"], "question": "What skills?", "analysis": analysis},
+    )
+    assert response.status_code == status
+    if status == 200:
+        assert response.json()["answer"] == "Answer based on resume."
+    else:
+        assert "answer" not in response.json()
+
+
+@pytest.mark.parametrize(
+    ("text", "content_block_types", "status"),
+    [
+        ("Answer based on resume.", (("text",),), 200),
+        ("Partial answer", (("text",), ("toolUse",)), 502),
+        ("", (("toolUse",),), 502),
+    ],
+)
+def test_chat_rejects_tool_use_or_unexpected_content_blocks(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    content_block_types: tuple[tuple[str, ...], ...],
+    status: int,
+) -> None:
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            return GenerationResult(
+                text,
+                stop_reason="end_turn",
+                content_block_types=content_block_types,
+            )
+
+    resume = upload(client, "/api/documents/resume", "owner", "Python")
+    job = upload(client, "/api/documents/jobs", "owner", "Python")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    monkeypatch.setattr(api, "provider", Provider())
+    response = client.post(
+        "/api/chat",
+        headers={"X-Development-User": "owner"},
+        json={"resume_id": resume["id"], "job_id": job["id"], "question": "What skills?", "analysis": analysis},
+    )
+
+    assert response.status_code == status
+    if status == 200:
+        assert response.json()["answer"] == text
+    else:
+        assert "answer" not in response.json()

@@ -14,6 +14,10 @@ p { color: #b7c4d7; line-height: 1.6; }
 .card h2 { margin-top: .75rem; }
 .file-label { display: block; font-weight: 700; margin-top: 1.5rem; }
 input[type="file"] { display: block; max-width: 100%; margin-top: .5rem; color: #d3deed; }
+select, textarea { display: block; width: 100%; margin: .5rem 0 1rem; padding: .7rem; background: #0d1320; border: 1px solid #53647b; border-radius: .5rem; color: #e8edf5; font: inherit; }
+textarea { min-height: 6rem; resize: vertical; }
+.chat { margin-top: 2rem; }
+.chat-answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
 input::file-selector-button, button { background: #77e0c3; color: #10251f; border: 1px solid #77e0c3; border-radius: .5rem; padding: .7rem 1rem; font: inherit; font-weight: 700; cursor: pointer; }
 input::file-selector-button { margin-right: .75rem; }
 button:disabled, input:disabled { opacity: .55; cursor: not-allowed; }

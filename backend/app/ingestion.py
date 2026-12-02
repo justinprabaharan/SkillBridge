@@ -209,6 +209,15 @@ def chunk_text(
         start = 0
         while start < len(text):
             end = min(start + chunk_size, len(text))
+            if end < len(text) and chunk_size >= 200:
+                # Prefer a paragraph or sentence boundary while retaining the existing overlap.
+                minimum = max(chunk_size // 2, overlap + 1)
+                window = text[start + minimum:end]
+                boundary = window.rfind("\n")
+                if boundary < 0:
+                    boundary = max(window.rfind(". "), window.rfind("; "))
+                if boundary >= 0:
+                    end = start + minimum + boundary + 1
             raw_chunk = text[start:end]
             leading = len(raw_chunk) - len(raw_chunk.lstrip())
             chunk = raw_chunk.strip()

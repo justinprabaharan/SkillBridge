@@ -76,3 +76,10 @@ def test_chunk_text_rejects_invalid_overlap() -> None:
             chunk_size=10,
             overlap=10,
         )
+
+
+def test_large_chunks_prefer_line_boundaries_and_keep_offsets() -> None:
+    text = "A" * 550 + "\n" + "B" * 700
+    chunks = chunk_text([(None, text)], "doc", DocumentType.RESUME, owner_id="owner")
+    assert chunks[0].text == "A" * 550
+    assert all(text[chunk.start_offset:chunk.end_offset] == chunk.text for chunk in chunks)

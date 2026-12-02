@@ -122,18 +122,27 @@ class ScoredRequirement(RequirementAssessment):
 class AnalysisResponse(AnalysisModel):
     resume_id: str
     job_id: str
-    alignment_score: float = Field(
+    generation_id: StrictStr | None = None
+    alignment_score: float | None = Field(
         ge=0, le=100, description="Resume-job alignment percentage, not a hiring probability."
     )
     requirements: list[ScoredRequirement]
     resume_recommendations: list[NonEmptyText]
     skills_to_develop: list[DevelopmentSuggestion]
+    mode: Literal["ai", "mock"] = "ai"
+
+    @model_validator(mode="after")
+    def score_matches_mode(self) -> "AnalysisResponse":
+        if (self.mode == "mock") != (self.alignment_score is None):
+            raise ValueError("Only AI analysis has an alignment score.")
+        return self
 
 
 class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: NonEmptyText = Field(max_length=2000)
     resume_id: str
-    job_id: str | None = None
+    job_id: str
+    analysis: AnalysisResponse
 
 
 class ChatResponse(BaseModel):

@@ -70,11 +70,50 @@ def test_omits_optional_temperature_and_usage(settings: Settings, client: Mock) 
     assert client.converse.call_args.kwargs["inferenceConfig"] == {"maxTokens": 200}
 
 
+@pytest.mark.parametrize(
+    ("stop_reason", "expected"),
+    [
+        ("end_turn", "end_turn"),
+        ("stop_sequence", "stop_sequence"),
+        ("max_tokens", "max_tokens"),
+        ("tool_use", "tool_use"),
+        ("unexpected_reason", "other"),
+        (None, None),
+    ],
+)
+def test_stop_reason_is_preserved_or_marked_indeterminate(
+    settings: Settings,
+    client: Mock,
+    stop_reason: str | None,
+    expected: str | None,
+) -> None:
+    response = {"output": {"message": {"content": [{"text": "OK"}]}}}
+    if stop_reason is not None:
+        response["stopReason"] = stop_reason
+    client.converse.return_value = response
+
+    result = BedrockProvider(settings).generate("system", "user")
+
+    assert result.stop_reason == expected
+
+
 @pytest.mark.parametrize("content", [[], [{"text": ""}], [{"text": "  "}], [{"image": {}}]])
 def test_empty_text_response(settings: Settings, client: Mock, content: list[dict[str, object]]) -> None:
     client.converse.return_value = {"output": {"message": {"content": content}}}
     with pytest.raises(ProviderError, match="empty text"):
         BedrockProvider(settings).generate("system", "user")
+
+
+def test_empty_token_limited_response_retains_stop_reason(settings: Settings, client: Mock) -> None:
+    client.converse.return_value = {
+        "output": {"message": {"content": []}},
+        "stopReason": "max_tokens",
+        "usage": {"outputTokens": 200},
+    }
+    result = BedrockProvider(settings).generate("system", "user")
+    assert result.text == ""
+    assert result.stop_reason == "max_tokens"
+    assert result.output_tokens == 200
 
 
 @pytest.mark.parametrize(
@@ -301,3 +340,29 @@ def test_pilot_retry_limit_makes_only_one_attempt_offline(
         BedrockProvider(settings, max_attempts=1).generate("system", "synthetic user")
 
     assert send.call_count == 1
+
+
+@pytest.mark.parametrize("status, code", [(429, "ThrottlingException"), (500, "InternalServerException")])
+def test_environment_one_attempt_is_effective_before_request_and_offline(
+    monkeypatch: pytest.MonkeyPatch, offline_aws: None, status: int, code: str,
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "bedrock")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "example-model")
+    monkeypatch.setenv("BEDROCK_MAX_ATTEMPTS", "1")
+    send = Mock(return_value=aws_response(status, {"message": "synthetic error"}, code))
+    monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", send)
+    provider = build_provider(Settings(_env_file=None))
+    assert isinstance(provider, BedrockProvider)
+    assert provider.max_attempts == 1
+    send.assert_not_called()
+    with pytest.raises(ProviderError):
+        provider.generate("system", "synthetic user")
+    assert send.call_count == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
+def test_invalid_environment_attempt_count_is_rejected(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("BEDROCK_MAX_ATTEMPTS", value)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)

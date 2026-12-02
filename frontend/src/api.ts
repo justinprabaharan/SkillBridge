@@ -4,6 +4,7 @@ export type Classification = "full" | "partial" | "missing";
 export interface DocumentReference {
   id: string;
   filename: string;
+  document_type: "resume" | "job";
 }
 
 export interface Requirement {
@@ -20,10 +21,17 @@ export interface Requirement {
 export interface Analysis {
   resume_id: string;
   job_id: string;
-  alignment_score: number;
+  generation_id: string;
+  alignment_score: number | null;
   requirements: Requirement[];
   resume_recommendations: string[];
   skills_to_develop: { skill: string; recommendation: string; rationale: string }[];
+  mode: "ai" | "mock";
+}
+
+export interface ChatResponse {
+  answer: string;
+  evidence: { chunk_id: string; document_id: string; quote: string; source: string }[];
 }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -50,22 +58,24 @@ function isRequirement(value: unknown): value is Requirement {
 
 function isAnalysis(value: unknown, resumeId: string, jobId: string): value is Analysis {
   if (!isRecord(value)) return false;
-  return value.resume_id === resumeId && value.job_id === jobId &&
-    typeof value.alignment_score === "number" && Number.isFinite(value.alignment_score) &&
-    value.alignment_score >= 0 && value.alignment_score <= 100 &&
+  return value.resume_id === resumeId && value.job_id === jobId && isText(value.generation_id) &&
+    ((value.mode === "mock" && value.alignment_score === null) ||
+      (value.mode === "ai" && typeof value.alignment_score === "number" &&
+        Number.isFinite(value.alignment_score) && value.alignment_score >= 0 && value.alignment_score <= 100)) &&
     Array.isArray(value.requirements) && value.requirements.length > 0 && value.requirements.every(isRequirement) &&
     Array.isArray(value.resume_recommendations) && value.resume_recommendations.every(isText) &&
+    (value.mode === "ai" || value.mode === "mock") &&
     Array.isArray(value.skills_to_develop) && value.skills_to_develop.every(
       (item: unknown) => isRecord(item) && isText(item.skill) && isText(item.recommendation) && isText(item.rationale),
     );
 }
 
-async function request(path: string, init: RequestInit, operation: "upload" | "analysis"): Promise<unknown> {
+async function request(path: string, init: RequestInit, operation: "upload" | "analysis" | "chat" | "documents"): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${apiBase}${path}`, {
       ...init,
-      headers: { "X-Development-User": identity },
+      headers: { "X-Development-User": identity, ...init.headers },
     });
   } catch {
     throw new Error("Cannot reach the backend. Check that it is running and that the API URL and CORS settings are correct, then retry.");
@@ -77,13 +87,16 @@ async function request(path: string, init: RequestInit, operation: "upload" | "a
       if (response.status === 413) throw new Error("This file exceeds the backend's configured size limit. Choose a smaller file.");
       if (response.status === 422) throw new Error("The document could not be processed. Check that it contains readable text, is not encrypted, is a valid PDF, DOCX, or UTF-8 TXT file, and does not exceed the backend's document limits.");
     } else {
-      if (response.status === 502) throw new Error("The analysis provider could not complete the request or returned invalid output. Check the provider configuration and retry.");
-      if (response.status === 404) throw new Error("A document is no longer available. Upload both documents again and retry.");
+      if (response.status === 502) throw new Error("The provider could not complete the request or returned invalid output. Check the provider configuration and retry.");
+      if (response.status === 404) throw new Error("A document is no longer available. Refresh the document list or upload it again.");
+      if (response.status === 409 && operation === "chat") throw new Error("The analysis is no longer available or does not match the selected documents. Analyze the selected job again.");
+      if (response.status === 409 && operation === "analysis") throw new Error("The selected documents changed during analysis. Analyze the selected job again.");
     }
     if (response.status === 503) throw new Error("The backend is unavailable or development identity is not configured. Check the backend configuration and retry.");
-    throw new Error(`${operation === "upload" ? "Upload" : "Analysis"} failed (HTTP ${response.status}). Please retry.`);
+    throw new Error(`${operation} failed (HTTP ${response.status}). Please retry.`);
   }
 
+  if (response.status === 204) return null;
   try {
     return await response.json() as unknown;
   } catch {
@@ -91,19 +104,55 @@ async function request(path: string, init: RequestInit, operation: "upload" | "a
   }
 }
 
-export async function uploadDocument(kind: UploadKind, file: File): Promise<DocumentReference> {
+export async function uploadDocument(
+  kind: UploadKind,
+  file: File,
+  replacesDocumentId?: string,
+): Promise<DocumentReference> {
   if (!/\.(pdf|docx|txt)$/i.test(file.name)) {
     throw new Error("Unsupported file. Choose a PDF, DOCX, or TXT file.");
   }
   if (file.size === 0) throw new Error("This file is empty. Choose a document containing readable text.");
   const form = new FormData();
   form.append("file", file);
+  if (replacesDocumentId) form.append("replaces_document_id", replacesDocumentId);
   const result = await request(`/api/documents/${kind}`, { method: "POST", body: form }, "upload");
   if (!isRecord(result) || !isText(result.id) || !isText(result.filename) ||
       result.document_type !== (kind === "resume" ? "resume" : "job")) {
     throw new Error("The backend returned an unexpected upload response. Please retry.");
   }
-  return { id: result.id, filename: result.filename };
+  return { id: result.id, filename: result.filename, document_type: kind === "resume" ? "resume" : "job" };
+}
+
+export async function listDocuments(): Promise<DocumentReference[]> {
+  const result = await request("/api/documents", { method: "GET" }, "documents");
+  if (!Array.isArray(result) || !result.every((item: unknown) =>
+    isRecord(item) && isText(item.id) && isText(item.filename) &&
+    (item.document_type === "resume" || item.document_type === "job"))) {
+    throw new Error("The backend returned an unexpected document list.");
+  }
+  return result.map((item) => ({ id: item.id, filename: item.filename, document_type: item.document_type }));
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  await request(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" }, "documents");
+}
+
+export async function askQuestion(resumeId: string, jobId: string, question: string, analysis: Analysis): Promise<ChatResponse> {
+  if (!isAnalysis(analysis, resumeId, jobId)) {
+    throw new Error("Analyze the selected job and resume before asking a question.");
+  }
+  const result = await request("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resume_id: resumeId, job_id: jobId, question, analysis }),
+  }, "chat");
+  if (!isRecord(result) || !isText(result.answer) || !Array.isArray(result.evidence) ||
+      !result.evidence.every((item: unknown) => isRecord(item) && isText(item.chunk_id) &&
+        isText(item.document_id) && isText(item.quote) && isText(item.source))) {
+    throw new Error("The backend returned an unexpected chat response.");
+  }
+  return { answer: result.answer, evidence: result.evidence };
 }
 
 export async function analyzeDocuments(resumeId: string, jobId: string): Promise<Analysis> {

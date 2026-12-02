@@ -165,7 +165,7 @@ def synthetic_provider(*, skill: str = "Python", bad_reference: bool = False) ->
             "requirements": [requirement],
             "resume_recommendations": [],
             "skills_to_develop": [],
-        }))
+        }), stop_reason="end_turn")
 
     provider.generate.side_effect = generate
     return provider

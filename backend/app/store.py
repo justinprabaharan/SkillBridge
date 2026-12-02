@@ -1,7 +1,21 @@
 import re
 from collections import Counter
+from math import log
 
 from .models import Chunk, DocumentType
+
+_TOKEN = re.compile(r"[a-z0-9]+(?:[+#]+|(?:\.[a-z0-9]+)*)")
+_QUERY_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "can", "could", "do", "does",
+    "for", "from", "how", "i", "in", "is", "it", "me", "my", "of", "on",
+    "or", "the", "this", "to", "what", "which", "with", "would",
+    "about", "align", "am", "assess", "best", "candidate", "compare", "describe",
+    "evidence", "experience", "fit", "gap", "gaps", "have", "interview", "job",
+    "match", "matching", "missing", "next", "position", "prepare", "preparation",
+    "qualification", "qualifications", "relevant", "requirements", "resume", "review",
+    "role", "should", "skill", "skills", "strengths", "strongest", "summarize",
+    "summary", "tell", "weakness", "weaknesses", "work", "years",
+}
 
 
 class ChunkStore:
@@ -29,22 +43,38 @@ class ChunkStore:
         owner_id: str,
         document_id: str | None = None,
     ) -> list[Chunk]:
-        query_terms = set(re.findall(r"\b\w+\b", query.lower()))
+        query_terms = set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
         candidates = [
             chunk for chunk in self._chunks.values()
             if chunk.owner_id == owner_id
             and (document_type is None or chunk.document_type == document_type)
             and (document_id is None or chunk.document_id == document_id)
         ]
-        ranked = sorted(
-            candidates,
-            key=lambda chunk: (
-                len(query_terms & set(re.findall(r"\b\w+\b", chunk.text.lower()))),
-                chunk.id,
-            ),
-            reverse=True,
-        )
-        return ranked[:top_k]
+        if not query_terms:
+            return candidates[:top_k]
+        term_counts = [Counter(_TOKEN.findall(chunk.text.lower())) for chunk in candidates]
+        if not term_counts:
+            return []
+        lengths = [sum(counts.values()) for counts in term_counts]
+        average_length = sum(lengths) / len(lengths)
+        if not average_length:
+            return []
+        frequencies = {
+            term: sum(term in counts for counts in term_counts)
+            for term in query_terms
+        }
+        scores = []
+        for chunk, counts, length in zip(candidates, term_counts, lengths):
+            score = 0.0
+            for term in sorted(query_terms):
+                count = counts[term]
+                if count:
+                    idf = log(1 + (len(candidates) - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
+                    score += idf * count * 2.2 / (count + 1.2 * (0.25 + 0.75 * length / average_length))
+            if score:
+                scores.append((score, chunk))
+        scores.sort(key=lambda item: item[0], reverse=True)
+        return [chunk for _, chunk in scores[:top_k]]
 
 
 def extract_candidate_terms(text: str) -> set[str]:

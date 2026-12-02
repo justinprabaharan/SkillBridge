@@ -93,3 +93,22 @@ def test_search_can_scope_to_one_document() -> None:
             document_id="resume-2",
         )
     ] == ["resume-2-chunk"]
+
+
+def test_search_ranks_relevant_chunks_and_excludes_unmatched_chunks() -> None:
+    store = ChunkStore()
+    store.add([
+        Chunk(id="irrelevant", document_id="r", owner_id="owner", document_type=DocumentType.RESUME,
+              text="Managed marketing campaigns and budgets."),
+        Chunk(id="weak", document_id="r", owner_id="owner", document_type=DocumentType.RESUME,
+              text="Used Python for reports."),
+        Chunk(id="strong", document_id="r", owner_id="owner", document_type=DocumentType.RESUME,
+              text="Built Python APIs and maintained Python services."),
+        Chunk(id="other", document_id="other", owner_id="owner", document_type=DocumentType.RESUME,
+              text="Python APIs Python APIs"),
+        Chunk(id="private", document_id="r", owner_id="another", document_type=DocumentType.RESUME,
+              text="Python APIs Python APIs"),
+    ])
+    results = store.search("Python APIs", owner_id="owner", document_id="r", document_type=DocumentType.RESUME)
+    assert [chunk.id for chunk in results] == ["strong", "weak"]
+    assert store.search("Kubernetes", owner_id="owner", document_id="r") == []

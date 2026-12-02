@@ -20,6 +20,9 @@ from botocore.exceptions import (
 from .config import Settings
 
 
+SUCCESSFUL_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
+
+
 @dataclass(frozen=True)
 class GenerationResult:
     text: str
@@ -51,7 +54,7 @@ class BedrockProvider(LLMProvider):
         self,
         settings: Settings,
         *,
-        max_attempts: int = 3,
+        max_attempts: int | None = None,
         timeout_seconds: float | None = None,
         max_output_tokens: int | None = None,
     ) -> None:
@@ -61,6 +64,8 @@ class BedrockProvider(LLMProvider):
             raise RuntimeError(
                 "Bedrock requires non-empty AWS_REGION and BEDROCK_MODEL_ID."
             )
+        if max_attempts is None:
+            max_attempts = settings.bedrock_max_attempts
         if type(max_attempts) is not int or max_attempts < 1:
             raise ValueError("max_attempts must be a positive integer.")
         if timeout_seconds is not None and timeout_seconds <= 0:
@@ -136,7 +141,7 @@ class BedrockProvider(LLMProvider):
             raise ProviderError("Bedrock returned an unexpected response.")
         text_blocks = [block["text"] for block in content if isinstance(block.get("text"), str)]
         text = "".join(text_blocks)
-        if not text.strip():
+        if not text.strip() and response.get("stopReason") != "max_tokens":
             raise ProviderError("Bedrock returned an empty text response.")
         known_block_types = {
             "text", "image", "document", "video", "toolUse", "toolResult",

@@ -1,16 +1,9 @@
-import { StrictMode, useRef, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { analyzeDocuments, uploadDocument } from "./api";
-import type { Analysis, Classification, DocumentReference, UploadKind } from "./api";
+import { analyzeDocuments, askQuestion, deleteDocument, listDocuments, uploadDocument } from "./api";
+import type { Analysis, ChatResponse, Classification, DocumentReference, UploadKind } from "./api";
 import "./style.css";
 
-type UploadState = {
-  file: File | null;
-  document: DocumentReference | null;
-  error: string | null;
-};
-
-const emptyUpload = (): UploadState => ({ file: null, document: null, error: null });
 const groups: { classification: Classification; title: string; empty: string }[] = [
   { classification: "full", title: "Fully demonstrated", empty: "No fully demonstrated skills identified." },
   { classification: "partial", title: "Partially demonstrated", empty: "No partially demonstrated skills identified." },
@@ -18,81 +11,101 @@ const groups: { classification: Classification; title: string; empty: string }[]
 ];
 
 function App() {
-  const [resume, setResume] = useState<UploadState>(emptyUpload);
-  const [job, setJob] = useState<UploadState>(emptyUpload);
-  const [pending, setPending] = useState<UploadKind | "analysis" | null>(null);
+  const [documents, setDocuments] = useState<DocumentReference[]>([]);
+  const [resumeId, setResumeId] = useState("");
+  const [jobId, setJobId] = useState("");
+  const [pending, setPending] = useState<string | null>("documents");
+  const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Analysis | null>(null);
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+  const [chat, setChat] = useState<ChatResponse | null>(null);
   const locked = useRef(false);
+  const resume = documents.find((item) => item.id === resumeId);
+  const job = documents.find((item) => item.id === jobId);
 
-  async function upload(kind: UploadKind, file: File) {
+  useEffect(() => {
+    let active = true;
+    listDocuments().then((items) => {
+      if (active) { setDocuments(items); setPending(null); }
+    }).catch((reason: unknown) => {
+      if (active) { setError(reason instanceof Error ? reason.message : "Could not load documents. Refresh the page to retry."); setPending(null); }
+    });
+    return () => { active = false; };
+  }, []);
+
+  function clearResults() {
+    setResult(null);
+    setChat(null);
+    setError(null);
+  }
+
+  async function run(label: string, action: () => Promise<void>) {
     if (locked.current) return;
     locked.current = true;
-    const setUpload = kind === "resume" ? setResume : setJob;
-    setUpload({ file, document: null, error: null });
-    setResult(null);
-    setAnalysisError(null);
-    setPending(kind);
+    setPending(label);
+    setError(null);
     try {
-      const document = await uploadDocument(kind, file);
-      setUpload({ file, document, error: null });
-    } catch (error) {
-      setUpload({ file, document: null, error: error instanceof Error ? error.message : "Upload failed. Please retry." });
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : `${label} failed.`);
     } finally {
       locked.current = false;
       setPending(null);
     }
   }
 
-  async function analyze() {
-    if (locked.current || !resume.document || !job.document) return;
-    locked.current = true;
-    setPending("analysis");
-    setResult(null);
-    setAnalysisError(null);
-    try {
-      setResult(await analyzeDocuments(resume.document.id, job.document.id));
-    } catch (error) {
-      setAnalysisError(error instanceof Error ? error.message : "Analysis failed. Please retry.");
-    } finally {
-      locked.current = false;
-      setPending(null);
-    }
+  function upload(kind: UploadKind, file: File) {
+    const replacesDocumentId = kind === "resume" ? resumeId : jobId;
+    void run("upload", async () => {
+      const item = await uploadDocument(kind, file, replacesDocumentId || undefined);
+      setDocuments((previous) => [...previous, item]);
+      if (kind === "resume") setResumeId(item.id);
+      else setJobId(item.id);
+      clearResults();
+    });
   }
 
-  function reset() {
-    if (locked.current) return;
-    setResume(emptyUpload());
-    setJob(emptyUpload());
-    setResult(null);
-    setAnalysisError(null);
+  function remove(item: DocumentReference) {
+    void run("delete", async () => {
+      await deleteDocument(item.id);
+      setDocuments((previous) => previous.filter((entry) => entry.id !== item.id));
+      if (item.id === resumeId) setResumeId("");
+      if (item.id === jobId) setJobId("");
+      if (item.id === resumeId || item.id === jobId) clearResults();
+    });
   }
 
-  function uploadCard(kind: UploadKind, state: UploadState, title: string, step: string) {
-    const inputId = `${kind}-file`;
+  function documentCard(kind: UploadKind, title: string) {
+    const type = kind === "resume" ? "resume" : "job";
+    const selected = kind === "resume" ? resumeId : jobId;
+    const items = documents.filter((item) => item.document_type === type);
     return (
-      <section className="card" aria-labelledby={`${kind}-heading`}>
-        <span className="eyebrow">{step}</span>
-        <h2 id={`${kind}-heading`}>{title}</h2>
-        <p>Choose one PDF, DOCX, or TXT file.</p>
-        <label className="file-label" htmlFor={inputId}>{state.file ? `Replace ${title.toLowerCase()} file` : `Choose ${title.toLowerCase()} file`}</label>
-        <input id={inputId} type="file" accept=".pdf,.docx,.txt" disabled={pending !== null}
+      <section className="card">
+        <h2>{title}</h2>
+        <p>Upload PDF, DOCX, or UTF-8 TXT. {kind === "jobs" && "Upload jobs one at a time; each remains available."}</p>
+        <label className="file-label" htmlFor={`${kind}-file`}>Upload {title.toLowerCase()}</label>
+        <input id={`${kind}-file`} type="file" accept=".pdf,.docx,.txt" disabled={pending !== null}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
-            if (file) void upload(kind, file);
+            if (file) upload(kind, file);
           }} />
-        <div className="upload-status" aria-live="polite">
-          {!state.file && <p>No file selected yet.</p>}
-          {state.file && <p className="filename">{state.file.name}</p>}
-          {pending === kind && <p>Uploading and processing...</p>}
-          {state.document && <p className="success">Uploaded and ready</p>}
-          {state.error && <p className="error" role="alert">{state.error}</p>}
-        </div>
-        {state.error && state.file && (
-          <button type="button" className="secondary" disabled={pending !== null}
-            onClick={() => void upload(kind, state.file!)}>Retry upload</button>
-        )}
+        <label className="file-label" htmlFor={`${kind}-select`}>Select {title.toLowerCase()}</label>
+        <select id={`${kind}-select`} value={selected} disabled={pending !== null}
+          onChange={(event) => {
+            if (kind === "resume") setResumeId(event.target.value);
+            else setJobId(event.target.value);
+            clearResults();
+          }}>
+          <option value="">Select a document</option>
+          {items.map((item) => <option value={item.id} key={item.id}>{item.filename}</option>)}
+        </select>
+        {items.length > 0 && <ul>{items.map((item) => (
+          <li key={item.id}>{item.filename}{" "}
+            <button type="button" className="secondary" disabled={pending !== null}
+              onClick={() => remove(item)} aria-label={`Delete ${item.filename}`}>Delete</button>
+          </li>
+        ))}</ul>}
       </section>
     );
   }
@@ -102,83 +115,93 @@ function App() {
       <header>
         <span className="eyebrow">SKILLBRIDGE AI</span>
         <h1>Understand your fit. Discover your next steps.</h1>
-        <p>Compare your resume with a job description for evidence-backed career preparation.</p>
+        <p>Compare one resume with multiple job descriptions for career preparation.</p>
       </header>
       <section aria-labelledby="documents-heading">
         <h2 id="documents-heading">Your documents</h2>
-        <p>Upload one resume and one job description to begin. Files are processed by the backend.</p>
         <div className="grid">
-          {uploadCard("resume", resume, "Resume", "01")}
-          {uploadCard("jobs", job, "Job description", "02")}
+          {documentCard("resume", "Resume")}
+          {documentCard("jobs", "Job description")}
         </div>
       </section>
       <section className="action-panel" aria-label="Run analysis">
-        <div>
-          <h2>Ready to compare?</h2>
-          <p>Both documents must finish uploading before you can analyze them.</p>
-        </div>
-        <button type="button" onClick={() => void analyze()}
-          disabled={pending !== null || !resume.document || !job.document}>
-          {pending === "analysis" ? "Analyzing..." : analysisError ? "Retry analysis" : "Analyze"}
-        </button>
+        <div><h2>Selected job: {job?.filename ?? "none"}</h2>
+          <p>Resume: {resume?.filename ?? "none"}</p></div>
+        <button type="button" disabled={pending !== null || !resume || !job}
+          onClick={() => void run("analysis", async () => {
+            setResult(null);
+            setResult(await analyzeDocuments(resumeId, jobId));
+          })}>{pending === "analysis" ? "Analyzing..." : "Analyze selected job"}</button>
       </section>
-      {pending === "analysis" && <p className="notice" role="status">Analyzing your documents. This may take a little while.</p>}
-      {analysisError && <p className="notice error" role="alert">{analysisError}</p>}
-      {!result && !analysisError && pending !== "analysis" && (
-        <p className="notice">{resume.document && job.document
-          ? "Both documents are ready. Select Analyze to see your results."
-          : "Your analysis will appear here after both uploads are complete."}</p>
-      )}
+      {pending && <p className="notice" role="status">{pending} in progress...</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
       {result && (
         <section className="results" aria-labelledby="results-heading">
           <div className="score card">
             <div>
-              <span className="eyebrow">YOUR RESULTS</span>
-              <h2 id="results-heading">Resume-job alignment</h2>
-              <p>This score measures alignment with the job description, not your probability of being hired.</p>
-              <p>Based on {resume.document?.filename} and {job.document?.filename}.</p>
+              <span className="eyebrow">{result.mode === "mock" ? "LOCAL MOCK PREVIEW" : "YOUR RESULTS"}</span>
+              <h2 id="results-heading">{result.mode === "mock" ? "Literal text comparison" : "Resume-job alignment"}</h2>
+              <p>Based on {resume?.filename} and {job?.filename}.</p>
+              {result.mode === "mock"
+                ? <p>This is not AI analysis. Shared words do not prove skills or experience; missing words do not prove a gap. Review every line manually.</p>
+                : <p>This score measures alignment, not your probability of being hired. Review AI output against the documents.</p>}
             </div>
-            <strong className="percentage">{result.alignment_score}%</strong>
+            {result.mode === "ai" && <strong className="percentage">{result.alignment_score}%</strong>}
           </div>
-          <h2>Skill assessments</h2>
-          <p>Missing evidence means it was not found in the resume, not that you lack the skill.</p>
+          <h2>{result.mode === "mock" ? "Job lines and shared words" : "Skill assessments"}</h2>
           {groups.map((group) => {
             const requirements = result.requirements.filter((item) => item.classification === group.classification);
+            if (result.mode === "mock" && group.classification === "full") return null;
             return (
               <section className="assessment-group" key={group.classification}>
-                <h3>{group.title} <span className="count">{requirements.length}</span></h3>
+                <h3>{result.mode === "mock" ? (group.classification === "partial" ? "Shared word found" : "No shared word found") : group.title} <span className="count">{requirements.length}</span></h3>
                 {requirements.length === 0 ? <p>{group.empty}</p> : (
-                  <div className="assessment-list">
-                    {requirements.map((item, index) => (
-                      <article className="assessment" key={`${item.normalized_skill}-${index}`}>
-                        <div className="assessment-title"><h4>{item.skill}</h4><span className="badge">{item.importance}</span></div>
-                        <p>{item.description}</p>
-                        {item.evidence ? <blockquote><strong>Resume evidence</strong><br />{item.evidence}</blockquote>
-                          : <p>No supporting evidence found in the resume.</p>}
-                        <p><strong>Assessment:</strong> {item.explanation}</p>
-                      </article>
-                    ))}
-                  </div>
+                  <div className="assessment-list">{requirements.map((item, index) => (
+                    <article className="assessment" key={`${item.normalized_skill}-${index}`}>
+                      <div className="assessment-title"><h4>{item.skill}</h4>{result.mode === "ai" && <span className="badge">{item.importance}</span>}</div>
+                      {result.mode === "ai" && <p>{item.description}</p>}
+                      {item.evidence ? <blockquote><strong>Resume evidence</strong><br />{item.evidence}</blockquote>
+                        : <p>No supporting evidence found by this check.</p>}
+                      <p><strong>Assessment:</strong> {item.explanation}</p>
+                    </article>
+                  ))}</div>
                 )}
               </section>
             );
           })}
-          <div className="grid recommendations">
-            <section className="card">
-              <h2>Resume improvements</h2>
-              {result.resume_recommendations.length ? <ul>{result.resume_recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                : <p>No resume recommendations returned.</p>}
-            </section>
-            <section className="card">
-              <h2>Skills to develop</h2>
-              {result.skills_to_develop.length ? <ul>{result.skills_to_develop.map((item, index) => (
-                <li key={index}><strong>{item.skill}</strong><br />{item.recommendation}<br /><span>{item.rationale}</span></li>
-              ))}</ul> : <p>No development suggestions returned.</p>}
-            </section>
-          </div>
+          {result.mode === "ai" && <div className="grid recommendations">
+            <section className="card"><h2>Resume improvements</h2>
+              {result.resume_recommendations.length ? <ul>{result.resume_recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>No resume recommendations returned.</p>}</section>
+            <section className="card"><h2>Skills to develop</h2>
+              {result.skills_to_develop.length ? <ul>{result.skills_to_develop.map((item, index) => <li key={index}><strong>{item.skill}</strong><br />{item.recommendation}<br /><span>{item.rationale}</span></li>)}</ul> : <p>No development suggestions returned.</p>}</section>
+          </div>}
         </section>
       )}
-      <button type="button" className="secondary reset" onClick={reset} disabled={pending !== null}>Start a new analysis</button>
+      <section className="card chat" aria-labelledby="chat-heading">
+        <h2 id="chat-heading">Ask about {job?.filename ?? "the selected job"}</h2>
+        <p>Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation.</p>
+        {!result && <p>Analyze the selected job and resume before asking a question.</p>}
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (!question.trim() || !result || result.resume_id !== resumeId || result.job_id !== jobId) return;
+          void run("chat", async () => {
+            setChat(null);
+            setChat(await askQuestion(resumeId, jobId, question.trim(), result));
+          });
+        }}>
+          <label htmlFor="question">Your question</label>
+          <textarea id="question" value={question} maxLength={2000} onChange={(event) => setQuestion(event.target.value)} />
+          <button type="submit" disabled={pending !== null || !resume || !job || !result || result.resume_id !== resumeId || result.job_id !== jobId || !question.trim()}>
+            {pending === "chat" ? "Answering..." : "Ask question"}
+          </button>
+        </form>
+        {chat && <div className="chat-answer" aria-live="polite">
+          <h3>Answer for {job?.filename}</h3>
+          <p>{chat.answer}</p>
+          {chat.evidence.length > 0 && <details><summary>Retrieved document excerpts (not verified citations)</summary>
+            {chat.evidence.map((item) => <blockquote key={item.chunk_id}><strong>{item.source}</strong><br />{item.quote}</blockquote>)}</details>}
+        </div>}
+      </section>
       <footer>Candidate-facing guidance only. SkillBridge AI does not make hiring decisions.</footer>
     </main>
   );

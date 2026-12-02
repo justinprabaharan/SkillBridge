@@ -1,0 +1,15 @@
+JOB DESCRIPTION
+Position: Python Backend Engineer
+
+REQUIRED SKILLS
+1. Python
+2. FastAPI
+3. PostgreSQL
+4. Docker
+5. Kubernetes
+
+RESPONSIBILITIES
+- Build and maintain backend APIs.
+- Design database queries.
+- Deploy services with Docker and Kubernetes.
+- Collaborate with frontend engineers.

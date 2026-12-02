@@ -43,7 +43,7 @@ class StubProvider(LLMProvider):
         self,
         text: str,
         *,
-        stop_reason: str | None = None,
+        stop_reason: str | None = "end_turn",
         content_block_types: tuple[tuple[str, ...], ...] = (),
     ) -> None:
         self.text = text
@@ -189,6 +189,60 @@ def test_invalid_and_truncated_json_are_rejected(text: str) -> None:
         analyze_documents(StubProvider(text), "Python", "Python", "r", "j")
 
 
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [
+        ('{"requirements":[', "incomplete_json"),
+        ('{"requirements":"unfinished', "incomplete_json"),
+        ('{"requirements": tru', "incomplete_json"),
+        ('{"requirements": ???}', "invalid_json"),
+        ('{"requirements": [], "requirements": []}', "invalid_json"),
+        ('{"requirements": ' + json.dumps(response()) + ']', "invalid_json"),
+    ],
+)
+def test_json_errors_have_safe_specific_diagnostics(text: str, category: str) -> None:
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze_documents(StubProvider(text), "Python", "Python", "r", "j")
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == category
+    assert category in str(exc_info.value)
+    assert text not in str(exc_info.value)
+
+
+def test_missing_required_field_has_schema_diagnostics() -> None:
+    data = response()
+    del data["skills_to_develop"]
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze(data)
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "schema_validation"
+    assert isinstance(exc_info.value.__cause__, ValidationError)
+    assert exc_info.value.__cause__.errors()[0]["loc"] == ("skills_to_develop",)
+
+
+@pytest.mark.parametrize("suffix", [" true", " 12", " ]", ' "other"'])
+def test_extra_json_fragments_are_not_silently_discarded(suffix: str) -> None:
+    with pytest.raises(AnalysisOutputError):
+        analyze_documents(
+            StubProvider(json.dumps(response()) + suffix),
+            "Built Python services; SQL", "Python SQL AWS", "r", "j",
+        )
+
+
+@pytest.mark.parametrize("reason", [
+    "model_context_window_exceeded", "guardrail_intervened", "content_filtered",
+    "tool_use", "malformed_model_output", "other",
+])
+def test_unsuccessful_stop_reasons_reject_even_valid_json(reason: str) -> None:
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze_documents(
+            StubProvider(json.dumps(response()), stop_reason=reason),
+            "Built Python services; SQL", "Python SQL AWS", "r", "j",
+        )
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "incomplete_response"
+
+
 def test_empty_response_is_rejected() -> None:
     with pytest.raises(AnalysisOutputError):
         analyze_documents(StubProvider(""), "Python", "Python", "r", "j")
@@ -205,6 +259,28 @@ def test_token_limit_stop_reason_is_rejected_even_for_complete_json() -> None:
         )
     assert exc_info.value.diagnostics is not None
     assert exc_info.value.diagnostics.json_error_category == "token_limit_truncation"
+
+
+@pytest.mark.parametrize("reason", [None, "unexpected_reason"])
+def test_missing_or_unknown_stop_reason_rejects_even_valid_json(
+    reason: str | None,
+) -> None:
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze_documents(
+            StubProvider(json.dumps(response()), stop_reason=reason),
+            "Built Python services; SQL", "Python SQL AWS", "r", "j",
+        )
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "incomplete_response"
+
+
+@pytest.mark.parametrize("reason", ["end_turn", "stop_sequence"])
+def test_successful_stop_reasons_allow_analysis(reason: str) -> None:
+    result = analyze_documents(
+        StubProvider(json.dumps(response()), stop_reason=reason),
+        "Built Python services; SQL", "Python SQL AWS", "r", "j",
+    )
+    assert result.alignment_score == 60.0
 
 
 def test_unexpected_content_blocks_are_rejected() -> None:
@@ -311,6 +387,40 @@ def test_versioned_requirements_are_compared_deterministically(
 
 
 @pytest.mark.parametrize(
+    ("resume", "expected_classification", "expected_score"),
+    [
+        ("Exposure to Angular 17.", "partial", 50),
+        ("5 years of professional experience using Angular 17.", "full", 100),
+        ("3 years of professional experience using Angular 17.", "partial", 50),
+    ],
+)
+def test_version_does_not_substitute_for_required_experience_duration(
+    resume: str, expected_classification: str, expected_score: float,
+) -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": "Angular",
+        "normalized_skill": "angular",
+        "importance": "required",
+        "description": "Angular 16 or later and 5 years of professional experience",
+        "classification": "partial",
+        "evidence": resume,
+        "explanation": "Angular evidence.",
+    }]
+
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), resume,
+        "Angular 16 or later and 5 years of professional experience", "r", "j",
+    )
+
+    requirement = result.requirements[0]
+    assert requirement.classification == expected_classification
+    assert result.alignment_score == expected_score
+    if expected_classification == "partial":
+        assert "does not establish the required 5 years" in requirement.explanation
+
+
+@pytest.mark.parametrize(
     ("resume", "expected"),
     [
         ("Built services using AWS Lambda and S3.", "full"),
@@ -372,6 +482,105 @@ def test_skills_only_and_personal_project_evidence_is_not_professional_full() ->
         "j",
     )
     assert [item.classification for item in result.requirements] == ["partial", "partial"]
+
+
+@pytest.mark.parametrize("classification", ["full", "partial"])
+def test_listed_skill_does_not_retain_unsupported_experience_claim(classification: str) -> None:
+    data = response()
+    data["requirements"] = [{
+        **item("React", "required", classification, "React"),
+        "explanation": "The candidate has professional React experience.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "Skills:\nReact\n\nEXPERIENCE\nBuilt Python services.",
+        "Professional React experience", "r", "j",
+    )
+    assert result.requirements[0].classification == "partial"
+    assert result.requirements[0].evidence == "React"
+    assert "professional" not in result.requirements[0].explanation.lower()
+    assert "listed" in result.requirements[0].explanation.lower()
+
+
+@pytest.mark.parametrize("heading", [
+    "TECHNICAL PROFICIENCIES",
+    "Technical Proficiencies:",
+    "Core Competencies",
+    "Technical Competencies",
+    "Key Skills",
+    "Areas of Expertise",
+])
+def test_alternative_skills_headings_do_not_prove_professional_experience(heading: str) -> None:
+    data = response()
+    data["requirements"] = [{
+        **item("React", "required", "full", "React"),
+        "description": "React development",
+        "explanation": "The candidate has professional React experience.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), f"{heading}\nReact", "React development", "r", "j",
+    )
+    requirement = result.requirements[0]
+    assert requirement.classification == "partial"
+    assert requirement.evidence == "React"
+    assert "listed" in requirement.explanation.lower()
+    assert "does not establish work experience" in requirement.explanation.lower()
+
+
+def test_alternative_skills_heading_with_referenced_inline_evidence() -> None:
+    source = "TECHNICAL PROFICIENCIES: React"
+    chunks = chunk_text([(None, source)], "r", DocumentType.RESUME, owner_id="owner")
+    start = chunks[0].text.index("React")
+    data = referenced_response(
+        document_id="r", chunk_id=chunks[0].id, start_offset=start, end_offset=start + len("React"),
+    )
+    data["requirements"][0].update({
+        "skill": "React", "normalized_skill": "react", "description": "React development",
+        "explanation": "The candidate has professional React experience.",
+    })
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), source, "React development", "r", "j",
+        evidence_chunks=chunks, evidence_owner_id="owner",
+    )
+    assert result.requirements[0].classification == "partial"
+    assert result.requirements[0].evidence == "React"
+    assert "does not establish work experience" in result.requirements[0].explanation.lower()
+
+
+def test_employment_evidence_after_alternative_skills_heading_remains_full() -> None:
+    data = response()
+    data["requirements"] = [{
+        **item("React", "required", "full", "Built React applications professionally."),
+        "explanation": "The candidate has professional React experience.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "Core Competencies\nPython\n\nWORK EXPERIENCE\nBuilt React applications professionally.",
+        "React development", "r", "j",
+    )
+    assert result.requirements[0].classification == "full"
+    assert result.requirements[0].explanation == "The candidate has professional React experience."
+
+
+def test_work_evidence_is_distinct_from_listed_and_missing_skills() -> None:
+    data = response()
+    data["requirements"] = [
+        item("Python", "required", "full", "Built Python services"),
+        {**item("React", "required", "full", "React"),
+         "explanation": "React was used professionally."},
+        item("AWS", "preferred", "missing", None),
+    ]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "Skills:\nReact\n\nEXPERIENCE\nBuilt Python services",
+        "Python, React and AWS", "r", "j",
+    )
+    assert [(r.skill, r.classification, r.evidence) for r in result.requirements] == [
+        ("Python", "full", "Built Python services"),
+        ("React", "partial", "React"),
+        ("AWS", "missing", None),
+    ]
+    assert "professionally" not in result.requirements[1].explanation
 
 
 def test_recommendations_are_deduplicated_and_full_skills_are_not_development_gaps() -> None:
@@ -688,10 +897,10 @@ def test_chunk_boundary_evidence_is_rejected() -> None:
         )
 
 
-def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient) -> None:
     monkeypatch.setattr(api, "documents", {})
     monkeypatch.setattr(api, "chunks", ChunkStore())
-    client = TestClient(api.app)
+    client = loopback_client
     resume = client.post("/api/documents/resume", files={"file": ("r.txt", b"Python")}).json()["id"]
     job = client.post("/api/documents/jobs", files={"file": ("j.txt", b"Python")}).json()["id"]
 
@@ -712,7 +921,7 @@ def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.Monke
 
 
 def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient,
 ) -> None:
     monkeypatch.setattr(api, "documents", {})
     monkeypatch.setattr(api, "chunks", ChunkStore())
@@ -725,11 +934,13 @@ def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
     data["requirements"] = [item("Python", "required", "full", "Built Python services")]
     bedrock = Mock()
     bedrock.converse.return_value = {
-        "output": {"message": {"content": [{"text": json.dumps(data)}]}}
+        "output": {"message": {"content": [{"text": json.dumps(data)}]}},
+        "stopReason": "end_turn",
+        "usage": {"inputTokens": 100, "outputTokens": 150},
     }
     create_client = Mock(return_value=bedrock)
     monkeypatch.setattr("app.providers.boto3.client", create_client)
-    client = TestClient(api.app)
+    client = loopback_client
     resume_text = ("Earlier experience. " * 400) + "Built Python services"
     resume = client.post(
         "/api/documents/resume", files={"file": ("r.txt", resume_text.encode())}
@@ -747,3 +958,56 @@ def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
     sent = json.loads(payload["messages"][0]["content"][0]["text"])
     assert "Built Python services" in sent["resume"]
     assert sent["job_description"] == "Python required"
+
+
+def test_endpoint_reports_bedrock_token_limit_without_exposing_output(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, loopback_client: TestClient,
+) -> None:
+    monkeypatch.setattr(api, "documents", {})
+    monkeypatch.setattr(api, "chunks", ChunkStore())
+    settings = Settings(
+        _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
+    )
+    monkeypatch.setattr(api, "provider", BedrockProvider(settings))
+    bedrock = Mock()
+    bedrock.converse.return_value = {
+        "output": {"message": {"content": [{"text": '{"requirements":["SECRET'}]}},
+        "stopReason": "max_tokens",
+        "usage": {"outputTokens": 2048},
+    }
+    monkeypatch.setattr("app.providers.boto3.client", Mock(return_value=bedrock))
+    client = loopback_client
+    resume = client.post("/api/documents/resume", files={"file": ("r.txt", b"Python")}).json()["id"]
+    job = client.post("/api/documents/jobs", files={"file": ("j.txt", b"Python")}).json()["id"]
+
+    with caplog.at_level("ERROR", logger="app.main"):
+        result = client.post(f"/api/analysis/{job}", params={"resume_id": resume})
+
+    assert result.status_code == 502
+    assert result.json()["detail"] == "Analysis provider returned invalid output."
+    assert "token_limit_truncation" in caplog.text
+    assert "2048" in caplog.text
+    assert "SECRET" not in caplog.text
+    assert bedrock.converse.call_count == 1
+
+
+def test_schema_diagnostics_do_not_log_untrusted_field_names(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, loopback_client: TestClient,
+) -> None:
+    monkeypatch.setattr(api, "documents", {})
+    monkeypatch.setattr(api, "chunks", ChunkStore())
+    data = response()
+    data["SECRET_TOP_LEVEL"] = "value"
+    data["requirements"][0]["SECRET_NESTED"] = "value"
+    monkeypatch.setattr(api, "provider", StubProvider(json.dumps(data)))
+    client = loopback_client
+    resume = client.post("/api/documents/resume", files={"file": ("r.txt", b"Python")}).json()["id"]
+    job = client.post("/api/documents/jobs", files={"file": ("j.txt", b"Python")}).json()["id"]
+
+    with caplog.at_level("ERROR", logger="app.main"):
+        result = client.post(f"/api/analysis/{job}", params={"resume_id": resume})
+
+    assert result.status_code == 502
+    assert "schema_validation" in caplog.text
+    assert "<other>" in caplog.text
+    assert "SECRET" not in caplog.text
