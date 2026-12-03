@@ -16,16 +16,16 @@ MODEL_ID = "amazon.nova-lite-v1:0"
 REGION = "ap-southeast-2"
 
 
-def test_owner_cost_decision_and_nova_lifecycle_documentation_are_consistent() -> None:
+def test_pilot_cost_decision_and_nova_lifecycle_documentation_are_consistent() -> None:
     evaluation_doc = (
         evaluate_benchmark.REPOSITORY_ROOT / "docs" / "evaluation.md"
     ).read_text(encoding="utf-8")
 
-    owner_decision = (
-        "The owner explicitly accepts the residual cost risk for the three-call "
-        "synthetic Amazon Bedrock pilot using Amazon Nova Lite in ap-southeast-2."
+    pilot_cost_decision = (
+        "The residual cost risk for the three-call synthetic Amazon Bedrock pilot "
+        "using Amazon Nova Lite in ap-southeast-2 was explicitly accepted."
     )
-    assert owner_decision in evaluation_doc
+    assert pilot_cost_decision in evaluation_doc
     assert "Decision date: **2026-12-01**" in evaluation_doc
     assert "The US$0.02 budget is an estimate, not a guaranteed maximum AWS charge." in evaluation_doc
     assert "does not authorize live execution" in evaluation_doc
