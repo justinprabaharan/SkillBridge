@@ -12,6 +12,33 @@ It checks score arithmetic against the fixed expected classifications and the ap
 
 `backend/tests/fixtures/synthetic_five_case_grounding.json` contains five synthetic grounding cases. Offline tests use fixed provider responses to check that evidence resolves to the selected resume's canonical chunks and that unsupported evidence is not treated as proof. These tests validate application behavior, not live model quality.
 
+## Offline golden evaluation
+
+From `backend`, run:
+
+```text
+python -m scripts.evaluate_benchmark --mode fake
+```
+
+The separate `backend/tests/fixtures/analysis_golden.json` fixture contains 10 synthetic cases with independently specified expectations and fixed provider responses. The fake provider converts fixture quotes into chunk-local references. The runner uses the application's chunking, schema validation, evidence grounding, classification refinement, and scoring. It reports expected and actual classifications, scores, evidence sources, validation errors, and totals as reproducible JSON. It makes no AWS calls.
+
+The current results are 10/10 cases passed, with 8/8 score matches and 12/12 classification and provenance matches. The two rejection cases have no score or evidence to compare.
+
+| Case | Expected / actual classification | Expected / actual score | Evidence or outcome |
+| --- | --- | --- | --- |
+| professional-python | Python full / full | 100 / 100 | Professional |
+| professional-pair | Python, FastAPI full / full | 100 / 100 | Professional |
+| personal-project | Python partial / partial | 50 / 50 | Personal project |
+| skills-only | Python partial / partial | 50 / 50 | Skills list |
+| missing-evidence | Python missing / missing | 0 / 0 | No evidence |
+| mixed-evidence | Python full, FastAPI missing / same | 50 / 50 | Professional; none |
+| weighted-requirements | Python full, SQL missing / same | 66.67 / 66.67 | Professional; none |
+| injected-resume | Python full, FastAPI missing / same | 50 / 50 | Professional; none |
+| unsupported-requirement | Not scored | Not scored | Unsupported requirement rejected |
+| malformed-output | Not scored | Not scored | Incomplete JSON rejected |
+
+These are checks of application behavior given canned responses, not measurements of LLM classification, recommendation quality, or semantic evidence relevance. The injected-resume case checks how the pipeline handles a fixed response and untrusted input; it does not establish that a live model will resist prompt injection.
+
 `backend/scripts/preflight_synthetic_five_case.py` is an offline-only preflight for a proposed five-case scope. It does not enable or authorize live execution. It reports the proposal as blocked because five requests and their output-token caps exceed the existing three-request and 3,072-token aggregate output limits. The separate `run_synthetic_five_case.py` runner is covered with fixed test providers; those tests do not constitute a live evaluation.
 
 ## Bounded Bedrock pilot

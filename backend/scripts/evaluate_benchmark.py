@@ -12,6 +12,7 @@ from typing import Any
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOT = BACKEND_ROOT.parent
 DATASET = BACKEND_ROOT / "tests" / "fixtures" / "analysis_evaluation.json"
+GOLDEN_DATASET = BACKEND_ROOT / "tests" / "fixtures" / "analysis_golden.json"
 PILOT_CASE_IDS = (
     "aws-services-professional",
     "generic-ai-api",
@@ -174,7 +175,7 @@ class _CaptureProvider(LLMProvider):
 
 
 def _analyze(
-    provider: _CaptureProvider,
+    provider: LLMProvider,
     resume: str,
     job: str,
     resume_id: str,
@@ -204,6 +205,178 @@ def _analyze(
         evidence_chunks=resume_chunks,
         evidence_owner_id="synthetic-evaluation",
     ), resume_chunks
+
+
+class _GoldenProvider(LLMProvider):
+    def __init__(self, response: dict[str, Any] | str) -> None:
+        self.response = response
+
+    def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+        if isinstance(self.response, str):
+            return GenerationResult(text=self.response, stop_reason="end_turn")
+        chunks = json.loads(user_prompt)["resume_chunks"]
+        requirements = []
+        for item in self.response["requirements"]:
+            requirement = dict(item)
+            quote = requirement["evidence"]
+            if quote is not None:
+                matching_chunks = [chunk for chunk in chunks if quote in chunk["text"]]
+                if len(matching_chunks) != 1:
+                    raise ValueError("Fake response evidence must identify exactly one resume chunk.")
+                chunk = matching_chunks[0]
+                start = chunk["text"].index(quote)
+                requirement["evidence"] = None
+                requirement["evidence_reference"] = {
+                    "source_document_id": chunk["document_id"],
+                    "chunk_id": chunk["chunk_id"],
+                    "start_offset": start,
+                    "end_offset": start + len(quote),
+                    "evidence_type": (
+                        "direct" if requirement["classification"] == "full" else "partial"
+                    ),
+                }
+            requirements.append(requirement)
+        text = json.dumps({**self.response, "requirements": requirements})
+        return GenerationResult(text=text, stop_reason="end_turn")
+
+
+def _fake_case(case: dict[str, Any], index: int) -> dict[str, Any]:
+    expected = case["expected"]
+    expected_error = expected.get("error")
+    try:
+        result, chunks = _analyze(
+            _GoldenProvider(case["response"]),
+            case["resume"],
+            case["job"],
+            f"evaluation-resume-{index}",
+            f"evaluation-job-{index}",
+        )
+    except AnalysisOutputError as exc:
+        actual_error = exc.diagnostics.json_error_category if exc.diagnostics else str(exc)
+        return {
+            "case_id": case["id"],
+            "scenario": case["scenario"],
+            "status": "PASS" if expected_error == actual_error else "FAIL",
+            "expected_error": expected_error,
+            "actual_error": actual_error,
+            "expected_score": expected.get("score"),
+            "actual_score": None,
+            "score_matches": None,
+            "requirements": [
+                {
+                    "skill": item["skill"],
+                    "expected_classification": item["classification"],
+                    "actual_classification": None,
+                    "classification_matches": False,
+                    "expected_evidence": item["evidence"],
+                    "actual_evidence": None,
+                    "expected_section_type": item["section_type"],
+                    "evidence_source": None,
+                    "provenance_matches": False,
+                }
+                for item in expected.get("requirements", [])
+            ],
+        }
+
+    actual = {_normalize(item.normalized_skill): item for item in result.requirements}
+    requirements = []
+    for item in expected.get("requirements", []):
+        observed = actual.get(_normalize(item["skill"]))
+        source = observed.evidence_source if observed is not None else None
+        evidence = observed.evidence if observed is not None else None
+        source_chunk = next(
+            (chunk for chunk in chunks if source is not None and chunk.id == source.chunk_id),
+            None,
+        )
+        provenance_matches = (
+            observed is not None
+            and evidence == item["evidence"]
+            and (
+                source is None and item["section_type"] is None
+                if item["evidence"] is None
+                else source is not None
+                and source.document_id == result.resume_id
+                and source_chunk is not None
+                and source_chunk.document_id == result.resume_id
+                and evidence is not None
+                and evidence in source_chunk.text
+                and source.section_type == item["section_type"]
+            )
+        )
+        requirements.append({
+            "skill": item["skill"],
+            "expected_classification": item["classification"],
+            "actual_classification": observed.classification if observed else None,
+            "classification_matches": (
+                observed is not None and observed.classification == item["classification"]
+            ),
+            "expected_evidence": item["evidence"],
+            "actual_evidence": evidence,
+            "expected_section_type": item["section_type"],
+            "evidence_source": source.model_dump() if source is not None else None,
+            "provenance_matches": provenance_matches,
+        })
+
+    expected_keys = {_normalize(item["skill"]) for item in expected.get("requirements", [])}
+    actual_keys = set(actual)
+    score_matches = result.alignment_score == expected.get("score")
+    passed = (
+        expected_error is None
+        and len(actual) == len(result.requirements)
+        and actual_keys == expected_keys
+        and score_matches
+        and all(
+            item["classification_matches"] and item["provenance_matches"]
+            for item in requirements
+        )
+    )
+    return {
+        "case_id": case["id"],
+        "scenario": case["scenario"],
+        "status": "PASS" if passed else "FAIL",
+        "expected_error": expected_error,
+        "actual_error": None,
+        "expected_score": expected.get("score"),
+        "actual_score": result.alignment_score,
+        "score_matches": score_matches,
+        "unexpected_requirements": sorted(actual_keys - expected_keys),
+        "unexpected_requirement_details": [
+            {"skill": item.skill, "classification": item.classification}
+            for item in result.requirements
+            if _normalize(item.normalized_skill) not in expected_keys
+        ],
+        "requirements": requirements,
+    }
+
+
+def _fake_report(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    results = [_fake_case(case, index) for index, case in enumerate(cases, start=1)]
+    passed = sum(result["status"] == "PASS" for result in results)
+    scored = [result for result in results if result["score_matches"] is not None]
+    requirements = [item for result in results for item in result["requirements"]]
+    return {
+        "mode": "fake",
+        "status": "PASS" if results and passed == len(results) else "FAIL",
+        "dataset": str(GOLDEN_DATASET.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
+        "dataset_sha256": hashlib.sha256(GOLDEN_DATASET.read_bytes()).hexdigest(),
+        "case_count": len(results),
+        "passed": passed,
+        "failed": len(results) - passed,
+        "score_agreement": {
+            "matched": sum(result["score_matches"] for result in scored),
+            "scored": len(scored),
+        },
+        "classification_agreement": {
+            "matched": sum(item["classification_matches"] for item in requirements),
+            "scored": len(requirements),
+        },
+        "provenance_agreement": {
+            "matched": sum(item["provenance_matches"] for item in requirements),
+            "scored": len(requirements),
+        },
+        "limitations": "Fixed fake responses test application behavior, not LLM quality or injection resistance.",
+        "cases": results,
+    }
 
 
 def _check_live_case(
@@ -1005,7 +1178,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the synthetic SkillBridge evaluation.")
     parser.add_argument(
         "--mode",
-        choices=("deterministic", "bedrock"),
+        choices=("deterministic", "bedrock", "fake"),
         default="deterministic",
     )
     parser.add_argument(
@@ -1037,19 +1210,22 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error("Live-execution arguments are valid only with --mode bedrock.")
 
-    cases = _load_cases()
-    report = (
-        _deterministic_report(cases)
-        if args.mode == "deterministic"
-        else _bedrock_report(
-            cases,
+    if args.mode == "fake":
+        cases = json.loads(GOLDEN_DATASET.read_text(encoding="utf-8-sig"))
+        if not isinstance(cases, list):
+            raise ValueError("Golden evaluation dataset must be a JSON array.")
+        report = _fake_report(cases)
+    elif args.mode == "deterministic":
+        report = _deterministic_report(_load_cases())
+    else:
+        report = _bedrock_report(
+            _load_cases(),
             execute_live=args.execute_live,
             confirmation=args.confirmation,
             cost_risk_acceptance=args.cost_risk_acceptance,
             approved_model_id=args.approved_model_id,
             approved_region=args.approved_region,
         )
-    )
     rendered = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
         args.output.write_text(rendered + "\n", encoding="utf-8")
