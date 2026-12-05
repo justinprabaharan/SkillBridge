@@ -9,13 +9,15 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from .analysis import AnalysisOutputError, analyze_documents
 from .config import get_settings
 from .identity import get_current_owner_id
-from .ingestion import DocumentValidationError, chunk_text, extract_text
+from .ingestion import ChunkingConfig, DocumentValidationError, chunk_text, extract_document
 from .models import (
     AnalysisResponse,
+    Chunk,
     ChatRequest,
     ChatResponse,
     DevelopmentSuggestion,
@@ -122,6 +124,40 @@ def _validate_upload(upload: UploadFile, data: bytes) -> None:
         raise HTTPException(status_code=422, detail="Uploaded file is empty.")
 
 
+def _extract_and_chunk(
+    upload_filename: str,
+    data: bytes,
+    document_id: str,
+    document_type: DocumentType,
+    owner_id: str,
+    filename: str,
+    config: ChunkingConfig,
+    *,
+    max_pdf_pages: int,
+    max_docx_expanded_size_bytes: int,
+    max_docx_entry_size_bytes: int,
+    max_docx_archive_entries: int,
+    max_extracted_text_chars: int,
+) -> list[Chunk]:
+    extracted = extract_document(
+        upload_filename,
+        data,
+        max_pdf_pages=max_pdf_pages,
+        max_docx_expanded_size_bytes=max_docx_expanded_size_bytes,
+        max_docx_entry_size_bytes=max_docx_entry_size_bytes,
+        max_docx_archive_entries=max_docx_archive_entries,
+        max_extracted_text_chars=max_extracted_text_chars,
+    )
+    return chunk_text(
+        extracted,
+        document_id,
+        document_type,
+        owner_id=owner_id,
+        filename=filename,
+        config=config,
+    )
+
+
 async def _ingest(
     upload: UploadFile,
     document_type: DocumentType,
@@ -143,17 +179,27 @@ async def _ingest(
     document_id = str(uuid4())
     filename = Path((upload.filename or "unnamed").replace("\\", "/")).name or "unnamed"
     try:
-        pages = extract_text(
+        document_chunks = await run_in_threadpool(
+            _extract_and_chunk,
             upload.filename or "",
             data,
+            document_id,
+            document_type,
+            owner_id,
+            filename,
+            ChunkingConfig(
+                target_size=settings.chunk_target_size,
+                overlap=settings.chunk_overlap,
+                max_size=settings.chunk_max_size,
+                min_size=settings.chunk_min_size,
+                max_characters=settings.chunk_max_characters,
+                chunker_version=settings.chunker_version,
+            ),
             max_pdf_pages=settings.max_pdf_pages,
             max_docx_expanded_size_bytes=settings.max_docx_expanded_size_bytes,
             max_docx_entry_size_bytes=settings.max_docx_entry_size_bytes,
             max_docx_archive_entries=settings.max_docx_archive_entries,
             max_extracted_text_chars=settings.max_extracted_text_chars,
-        )
-        document_chunks = chunk_text(
-            pages, document_id, document_type, owner_id=owner_id, filename=filename
         )
     except DocumentValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -1,9 +1,10 @@
-from io import BytesIO
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 import logging
 import struct
-from threading import Event
+from threading import Event, get_ident
 import zipfile
 
 import fitz
@@ -103,7 +104,94 @@ def test_valid_uploads_return_documents_without_owner_metadata(
     assert result["filename"] == filename
     assert result["chunks"]
     assert "owner_id" not in result
+    chunk = result["chunks"][0]
+    assert chunk["chunk_sequence"] == 1
+    assert chunk["chunker_version"] == "structure-recursive-v1"
+    assert chunk["counting_strategy"] == "unicode_word_piece_estimate_v1"
+    assert chunk["estimated_token_count"] > 0
+    assert chunk["source_start_offset"] >= 0
+    assert chunk["source_end_offset"] >= chunk["source_start_offset"]
     assert "owner_id" not in result["chunks"][0]
+
+
+def test_upload_offloads_extraction_and_chunking_to_worker_thread(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event_loop_threads: list[int] = []
+    worker_threads: list[int] = []
+    offloaded_functions: list[Callable[..., object]] = []
+    original_run_in_threadpool = api.run_in_threadpool
+
+    async def track_threadpool(
+        function: Callable[..., object],
+        *args: object,
+        **kwargs: object,
+    ) -> object:
+        event_loop_threads.append(get_ident())
+        offloaded_functions.append(function)
+
+        def run_in_worker() -> object:
+            worker_threads.append(get_ident())
+            return function(*args, **kwargs)
+
+        return await original_run_in_threadpool(run_in_worker)
+
+    monkeypatch.setattr(api, "run_in_threadpool", track_threadpool)
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.txt", b"Python engineer")},
+    )
+
+    assert response.status_code == 200
+    assert offloaded_functions == [api._extract_and_chunk]
+    assert len(event_loop_threads) == len(worker_threads) == 1
+    assert event_loop_threads[0] != worker_threads[0]
+
+
+def test_upload_uses_configured_default_chunking_settings(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+    monkeypatch.setattr(api, "settings", settings)
+    source = "x" * (settings.chunk_max_characters * 2)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.txt", source.encode("utf-8"))},
+    )
+
+    assert response.status_code == 200
+    chunks = response.json()["chunks"]
+    assert len(chunks) > 1
+    assert all(chunk["chunker_version"] == settings.chunker_version for chunk in chunks)
+    assert all(chunk["counting_strategy"] == "unicode_word_piece_estimate_v1" for chunk in chunks)
+    assert all(chunk["estimated_token_count"] <= settings.chunk_target_size for chunk in chunks)
+    assert all(len(chunk["text"]) <= settings.chunk_max_characters for chunk in chunks)
+
+
+def test_docx_upload_includes_ordered_table_rows(client: TestClient) -> None:
+    document = DocxDocument()
+    document.add_paragraph("Employment")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Company"
+    table.cell(0, 1).text = "Role"
+    table.cell(1, 0).text = "Example"
+    table.cell(1, 1).text = "Engineer"
+    output = BytesIO()
+    document.save(output)
+
+    response = client.post(
+        "/api/documents/resume",
+        files={"file": ("resume.docx", output.getvalue())},
+    )
+
+    assert response.status_code == 200
+    chunks = response.json()["chunks"]
+    row = next(chunk for chunk in chunks if chunk["table_row_index"] == 1)
+    assert row["table_header"] == "Company | Role"
+    assert row["text"] == "Company: Example | Role: Engineer"
 
 
 def test_oversized_upload_is_rejected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -344,7 +432,7 @@ def test_unsupported_extension_is_rejected_before_extraction(
     def extraction_must_not_run(*args: object, **kwargs: object) -> None:
         pytest.fail("Unsupported files must not reach extraction.")
 
-    monkeypatch.setattr(api, "extract_text", extraction_must_not_run)
+    monkeypatch.setattr(api, "extract_document", extraction_must_not_run)
 
     response = client.post(
         "/api/documents/resume",

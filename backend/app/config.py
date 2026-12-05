@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,10 +22,29 @@ class Settings(BaseSettings):
     max_docx_entry_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     max_docx_archive_entries: int = Field(default=1000, ge=1)
     max_extracted_text_chars: int = Field(default=1_000_000, ge=1)
+    chunk_target_size: int = Field(default=450, ge=1)
+    chunk_overlap: int = Field(default=60, ge=0)
+    chunk_max_size: int = Field(default=600, ge=1)
+    chunk_min_size: int = Field(default=80, ge=1)
+    chunk_max_characters: int = Field(default=900, ge=1)
+    chunker_version: str = "structure-recursive-v1"
     cors_origins: str = "http://localhost:5173"
     data_dir: str = "data"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_chunking(self) -> "Settings":
+        if (
+            self.chunk_overlap >= self.chunk_max_size
+            or self.chunk_overlap >= self.chunk_target_size
+            or self.chunk_target_size > self.chunk_max_size
+            or self.chunk_min_size > self.chunk_max_size
+            or self.chunk_min_size > self.chunk_target_size
+            or not self.chunker_version.strip()
+        ):
+            raise ValueError("Invalid chunking configuration.")
+        return self
 
     @property
     def allowed_origins(self) -> list[str]:

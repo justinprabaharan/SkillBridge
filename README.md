@@ -7,7 +7,7 @@ SkillBridge AI is a candidate-facing Resume vs Job Description Analyzer: upload 
 The foundation (M1) includes:
 
 - FastAPI upload, listing, deletion, health, structured analysis, and baseline chat endpoints.
-- PDF, DOCX, and TXT extraction with normalized, metadata-preserving chunks.
+- PDF, DOCX, and TXT extraction with structure-aware, provenance-preserving chunks.
 - Deterministic BM25 lexical retrieval scoped to the selected resume and job documents.
 - A provider boundary with a safe local mock provider.
 - A React/Vite workflow to reuse a resume across selected jobs and ask job-specific questions.
@@ -128,7 +128,13 @@ The model identifies requirements and assesses evidence; Python assigns required
 
 ## Architecture and limitations
 
-The ingestion pipeline is upload -> validation -> extraction -> normalization -> page-aware overlapping chunking (preferring line or sentence boundaries) -> metadata -> scoped retrieval. BM25 is used because retrieval is limited to the selected documents and deterministic lexical ranking needs neither an embedding model nor a vector service. Embeddings and vector databases are deferred unless evaluation shows that semantic recall justifies their added model and service complexity; lexical retrieval can miss synonyms.
+The ingestion pipeline validates uploads, extracts ordered document blocks, normalizes text, and chunks within page and section boundaries. PDF text blocks use PyMuPDF reading order; headings are inferred from recognized labels, typography, and conservative text patterns. Recognized headings stay with the following content as chunk context. DOCX body paragraphs and tables are traversed in order, including nested tables within cells; headers, footers, and other package parts are not extracted. DOCX table rows include first-row header labels when available; the first row is treated as the header. TXT input remains strict UTF-8 with paragraph, heading, and list candidates. PDF layout and table reconstruction are best-effort; OCR and arbitrary PDF table reconstruction are not supported.
+
+Chunking defaults to a 450 estimated-token target, 60 estimated-token overlap, a 600 estimated-token maximum, an 80-token minimum, and a 900-character hard limit. Values can be set with `CHUNK_TARGET_SIZE`, `CHUNK_OVERLAP`, `CHUNK_MAX_SIZE`, `CHUNK_MIN_SIZE`, `CHUNK_MAX_CHARACTERS`, and `CHUNKER_VERSION`; invalid combinations fail settings validation. Splits prefer paragraph, sentence, line, and word boundaries, then fall back to bounded character splits. Text overlap aims for the configured estimate and snaps to a nearby word boundary only when the extra overlap stays within roughly twice that estimate. It does not cross sections or pages. Table rows and structured records do not overlap; oversized rows are split and retain table/header provenance.
+
+Token counts use the named `unicode_word_piece_estimate_v1` local heuristic and may underestimate provider token counts. The estimate is used for chunk sizing only; actual provider token usage can differ. It is not a provider tokenizer. Chunk metadata includes sequence, version, counting strategy, estimate, section, page, block type, explicitly named source offsets, and table provenance where available. Chunk IDs remain deterministic sequence IDs scoped by document; the version field distinguishes chunk sets made with different chunking behavior. Evidence offsets remain chunk-local. Source offsets refer to normalized extracted page text for PDFs and to the normalized document text stream for TXT and DOCX.
+
+BM25 is used because retrieval is limited to the selected documents and deterministic lexical ranking needs neither an embedding model nor a vector service. Embeddings and vector databases are deferred unless evaluation shows that semantic recall justifies their added model and service complexity; lexical retrieval can miss synonyms.
 
 ## V1 roadmap
 

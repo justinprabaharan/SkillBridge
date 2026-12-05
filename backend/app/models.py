@@ -16,6 +16,10 @@ class Chunk(BaseModel):
     owner_id: str = Field(min_length=1, exclude=True)
     document_type: DocumentType
     text: str
+    chunk_sequence: int = Field(default=1, ge=1)
+    chunker_version: str = "structure-recursive-v1"
+    counting_strategy: str = "unicode_word_piece_estimate_v1"
+    estimated_token_count: int = Field(default=0, ge=0)
     page_number: int | None = None
     section: str | None = None
     section_type: Literal[
@@ -23,6 +27,12 @@ class Chunk(BaseModel):
         "certifications", "skills", "other",
     ] | None = None
     filename: str | None = None
+    source_block_type: str | None = None
+    table_id: str | None = None
+    table_row_index: int | None = None
+    table_header: str | None = None
+    source_start_offset: int = Field(default=0, ge=0)
+    source_end_offset: int | None = Field(default=None, ge=0)
     start_offset: int = Field(default=0, exclude=True)
     end_offset: int | None = Field(default=None, exclude=True)
 
