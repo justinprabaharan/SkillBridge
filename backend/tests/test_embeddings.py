@@ -21,6 +21,7 @@ def settings() -> Settings:
         embedding_model_id="amazon.titan-embed-text-v2:0",
         embedding_dimensions=256,
         embedding_timeout_seconds=17,
+        embedding_live_execution_enabled=True,
     )
 
 
@@ -109,6 +110,21 @@ def test_missing_region_is_rejected(settings: Settings) -> None:
     settings.aws_region = None
     with pytest.raises(ValueError, match="AWS_REGION is required"):
         TitanTextEmbeddingsV2Provider(settings)
+
+
+def test_live_embedding_requires_explicit_opt_in(
+    settings: Settings,
+    client: Mock,
+) -> None:
+    settings.embedding_live_execution_enabled = False
+
+    with pytest.raises(
+        EmbeddingProviderError, match="Live embedding execution is disabled"
+    ):
+        TitanTextEmbeddingsV2Provider(settings).embed("synthetic input")
+
+    boto3.client.assert_not_called()
+    client.invoke_model.assert_not_called()
 
 
 @pytest.mark.parametrize("text", ["", "  ", None, 123])

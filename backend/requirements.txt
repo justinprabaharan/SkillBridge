@@ -6,5 +6,11 @@ python-multipart==0.0.20
 PyMuPDF==1.25.1
 python-docx==1.1.2
 uvicorn[standard]==0.34.0
+SQLAlchemy==2.0.38
+alembic==1.14.1
+psycopg[binary]==3.2.4
+pgvector==0.3.6
+ruff==0.9.7
+mypy==1.15.0
 pytest==8.3.4
 httpx==0.28.1

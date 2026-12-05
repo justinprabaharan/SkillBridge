@@ -69,12 +69,17 @@ class TitanTextEmbeddingsV2Provider:
         if dimensions not in TITAN_TEXT_EMBEDDINGS_V2_DIMENSIONS:
             raise ValueError("Titan Text Embeddings V2 dimensions must be 256, 512, or 1024.")
         self.region = region
+        self.live_execution_enabled = settings.embedding_live_execution_enabled
         self.model_id = model_id
         self.dimensions = dimensions
         self.timeout = settings.embedding_timeout_seconds
 
     def embed(self, text: str) -> EmbeddingResult:
         self._validate_text(text)
+        if not self.live_execution_enabled:
+            raise EmbeddingProviderError(
+                "Live embedding execution is disabled; explicitly enable it in settings."
+            )
         try:
             client = boto3.client(
                 "bedrock-runtime",

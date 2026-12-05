@@ -14,10 +14,14 @@ class Settings(BaseSettings):
     bedrock_max_attempts: int = Field(default=1, ge=1, le=1)
     bedrock_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     bedrock_max_output_tokens: int = Field(default=4096, ge=1)
-    bedrock_temperature: float | None = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+    bedrock_temperature: float | None = Field(
+        default=0, ge=0, le=1, allow_inf_nan=False
+    )
     embedding_model_id: str = "amazon.titan-embed-text-v2:0"
     embedding_dimensions: Literal[256, 512, 1024] = 1024
     embedding_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    embedding_live_execution_enabled: bool = False
+    embedding_max_chunks_per_operation: int = Field(default=20, ge=1)
     anthropic_api_key: str | None = None
     anthropic_model_id: str | None = None
     max_upload_size_mb: int = Field(default=10, ge=1)
@@ -34,6 +38,11 @@ class Settings(BaseSettings):
     chunker_version: str = "structure-recursive-v1"
     cors_origins: str = "http://localhost:5173"
     data_dir: str = "data"
+    database_url: str = (
+        "postgresql+psycopg://skillbridge:skillbridge@localhost:5432/skillbridge"
+    )
+    postgres_integration_test_database_url: str | None = None
+    postgres_integration_test_allow_migrations: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -52,7 +61,9 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [
+            origin.strip() for origin in self.cors_origins.split(",") if origin.strip()
+        ]
 
 
 @lru_cache

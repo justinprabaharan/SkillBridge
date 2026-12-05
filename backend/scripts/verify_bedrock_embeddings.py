@@ -52,6 +52,7 @@ def main() -> int:
     settings = get_settings()
     if not settings.aws_region:
         parser.error("Set AWS_REGION before live execution.")
+    settings.embedding_live_execution_enabled = True
     try:
         result = TitanTextEmbeddingsV2Provider(settings).embed(SYNTHETIC_TEXT)
     except (EmbeddingProviderError, ValueError) as exc:
