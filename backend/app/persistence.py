@@ -109,6 +109,12 @@ class DocumentRepository(Protocol):
 
 
 class ChunkRepository(Protocol):
+    def get_chunks(
+        self,
+        owner_id: str,
+        document_version_id: str,
+    ) -> tuple[ChunkRecord, ...]: ...
+
     def upsert_chunks(
         self,
         owner_id: str,
@@ -152,6 +158,16 @@ class EmbeddingOperationRepository(Protocol):
         persisted_chunk_count: int,
         failure: str | None = None,
     ) -> None: ...
+
+
+class EmbeddingPersistenceRepository(
+    DocumentRepository,
+    ChunkRepository,
+    EmbeddingRepository,
+    EmbeddingOperationRepository,
+    Protocol,
+):
+    pass
 
 
 def content_fingerprint(content: bytes) -> str:
@@ -238,6 +254,28 @@ class InMemoryPersistenceRepository:
         if document is None or document.owner_id != owner_id:
             raise KeyError("Document version not found")
         return version
+
+    def get_chunks(
+        self,
+        owner_id: str,
+        document_version_id: str,
+    ) -> tuple[ChunkRecord, ...]:
+        version = self.versions.get(document_version_id)
+        if version is None:
+            raise KeyError("Document version not found")
+        document = self.documents.get(version.document_id)
+        if document is None or document.owner_id != owner_id:
+            raise KeyError("Document version not found")
+        return tuple(
+            sorted(
+                (
+                    chunk
+                    for chunk in self.chunks.values()
+                    if chunk.document_version_id == document_version_id
+                ),
+                key=lambda chunk: chunk.chunk_index,
+            )
+        )
 
     def upsert_chunks(
         self,
@@ -572,6 +610,78 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
                 is_current=row["is_current"],
             )
 
+    def get_chunks(
+        self,
+        owner_id: str,
+        document_version_id: str,
+    ) -> tuple[ChunkRecord, ...]:
+        with self.session_factory() as session:
+            version = session.execute(
+                text(
+                    """
+                    SELECT dv.id
+                    FROM document_versions dv
+                    JOIN documents d ON d.id = dv.document_id
+                    WHERE dv.id = :version_id AND d.owner_id = :owner_id
+                    """
+                ),
+                {"version_id": document_version_id, "owner_id": owner_id},
+            ).first()
+            if version is None:
+                raise KeyError("Document version not found")
+            rows = (
+                session.execute(
+                    text(
+                        """
+                        SELECT c.id, c.external_chunk_id, c.document_id,
+                               c.document_version_id, c.chunk_index,
+                               c.extracted_text, c.estimated_token_count,
+                               c.page_number, c.section, c.section_type, c.filename,
+                               c.source_block_type, c.table_id, c.table_row_index,
+                               c.table_header, c.source_start_offset,
+                               c.source_end_offset, c.chunker_version,
+                               c.counting_strategy
+                        FROM document_chunks c
+                        JOIN document_versions dv ON dv.id = c.document_version_id
+                        JOIN documents d ON d.id = dv.document_id
+                        WHERE c.document_version_id = :version_id
+                          AND d.owner_id = :owner_id
+                        ORDER BY c.chunk_index
+                        """
+                    ),
+                    {
+                        "version_id": document_version_id,
+                        "owner_id": owner_id,
+                    },
+                )
+                .mappings()
+                .all()
+            )
+            return tuple(
+                ChunkRecord(
+                    id=row["id"],
+                    external_chunk_id=row["external_chunk_id"],
+                    document_id=row["document_id"],
+                    document_version_id=row["document_version_id"],
+                    chunk_index=row["chunk_index"],
+                    text=row["extracted_text"],
+                    estimated_token_count=row["estimated_token_count"],
+                    page_number=row["page_number"],
+                    section=row["section"],
+                    section_type=row["section_type"],
+                    filename=row["filename"],
+                    source_block_type=row["source_block_type"],
+                    table_id=row["table_id"],
+                    table_row_index=row["table_row_index"],
+                    table_header=row["table_header"],
+                    source_start_offset=row["source_start_offset"],
+                    source_end_offset=row["source_end_offset"],
+                    chunker_version=row["chunker_version"],
+                    counting_strategy=row["counting_strategy"],
+                )
+                for row in rows
+            )
+
     def upsert_chunks(
         self,
         owner_id: str,
@@ -845,7 +955,7 @@ class EmbeddingPersistenceService:
     def __init__(
         self,
         orchestrator: EmbeddingOrchestrationService,
-        repository: InMemoryPersistenceRepository,
+        repository: EmbeddingPersistenceRepository,
     ) -> None:
         self.orchestrator = orchestrator
         if orchestrator.dimensions != 1024:
@@ -876,12 +986,11 @@ class EmbeddingPersistenceService:
             fingerprint,
         )
         if not created:
-            existing_chunks = tuple(
-                chunk
-                for chunk in self.repository.chunks.values()
-                if chunk.document_version_id == version.id
+            return (
+                version,
+                False,
+                self.repository.get_chunks(owner_id, version.id),
             )
-            return version, False, existing_chunks
         persisted_chunks = self.repository.upsert_chunks(
             owner_id,
             version.id,

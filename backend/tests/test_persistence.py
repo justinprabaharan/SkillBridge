@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
 
 import pytest
 
 from app.config import Settings
 from app.database import verify_integration_database
 from app.embedding_service import (
+    EmbeddedChunk,
     EmbeddingOperationError,
     EmbeddingOrchestrationService,
 )
@@ -14,6 +16,10 @@ from app.embeddings import EmbeddingProviderError, EmbeddingResult
 from app.ingestion import ChunkingConfig
 from app.models import Chunk, DocumentType
 from app.persistence import (
+    ChunkRecord,
+    DocumentRecord,
+    DocumentVersionRecord,
+    EmbeddingOperationRecord,
     EmbeddingPersistenceService,
     InMemoryPersistenceRepository,
     content_fingerprint,
@@ -34,6 +40,102 @@ class FakeEmbeddingProvider:
 
     def embed_many(self, texts: Sequence[str]) -> tuple[EmbeddingResult, ...]:
         raise AssertionError("Each chunk is processed separately.")
+
+
+class PostgreSQLRepositoryContractDouble:
+    def __init__(self) -> None:
+        self._storage = InMemoryPersistenceRepository()
+
+    def ensure_document(
+        self,
+        owner_id: str,
+        document_id: str,
+        filename: str,
+        document_type: DocumentType,
+        content_type: str,
+    ) -> DocumentRecord:
+        return self._storage.ensure_document(
+            owner_id, document_id, filename, document_type, content_type
+        )
+
+    def ensure_version(
+        self,
+        owner_id: str,
+        document_id: str,
+        content_fingerprint: str,
+    ) -> tuple[DocumentVersionRecord, bool]:
+        return self._storage.ensure_version(owner_id, document_id, content_fingerprint)
+
+    def get_version(
+        self,
+        owner_id: str,
+        document_version_id: str,
+    ) -> DocumentVersionRecord:
+        return self._storage.get_version(owner_id, document_version_id)
+
+    def get_chunks(
+        self,
+        owner_id: str,
+        document_version_id: str,
+    ) -> tuple[ChunkRecord, ...]:
+        return self._storage.get_chunks(owner_id, document_version_id)
+
+    def upsert_chunks(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        chunks: Sequence[Chunk],
+    ) -> tuple[ChunkRecord, ...]:
+        return self._storage.upsert_chunks(owner_id, document_version_id, chunks)
+
+    def compatible_chunk_ids(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> frozenset[str]:
+        return self._storage.compatible_chunk_ids(
+            owner_id, document_version_id, model_id, preprocessing_version
+        )
+
+    def persist_embeddings(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        embeddings: Sequence[EmbeddedChunk],
+    ) -> int:
+        return self._storage.persist_embeddings(
+            owner_id, document_version_id, embeddings
+        )
+
+    def start(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+        expected_chunk_count: int,
+    ) -> EmbeddingOperationRecord:
+        return self._storage.start(
+            owner_id,
+            document_version_id,
+            model_id,
+            preprocessing_version,
+            expected_chunk_count,
+        )
+
+    def finish(
+        self,
+        owner_id: str,
+        operation_id: str,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+        failure: str | None = None,
+    ) -> None:
+        self._storage.finish(
+            owner_id, operation_id, status, persisted_chunk_count, failure
+        )
 
 
 def make_chunks(document_id: str = "doc-1") -> list[Chunk]:
@@ -126,6 +228,14 @@ def test_document_ownership_is_enforced_at_repository() -> None:
         repository.ensure_version("owner-2", "doc-1", content_fingerprint(b"resume"))
 
 
+def test_chunk_reads_are_owner_scoped() -> None:
+    repository = InMemoryPersistenceRepository()
+    version_id, _ = persist_document(repository)
+
+    with pytest.raises(KeyError, match="Document version not found"):
+        repository.get_chunks("owner-2", version_id)
+
+
 def test_chunk_persistence_preserves_metadata_and_order() -> None:
     repository = InMemoryPersistenceRepository()
     version_id, chunks = persist_document(repository)
@@ -141,6 +251,67 @@ def test_chunk_persistence_preserves_metadata_and_order() -> None:
     ]
     assert [item.chunk_index for item in records] == [0, 1]
     assert all(item.document_id == "doc-1" for item in records)
+
+
+def test_persistence_service_creates_document_version_and_chunks() -> None:
+    service, repository = make_service(FakeEmbeddingProvider([]))
+    chunks = make_chunks()
+
+    version, created, persisted_chunks = service.persist_document(
+        "owner-1",
+        "doc-1",
+        "resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+        b"resume",
+        chunks,
+    )
+
+    assert created is True
+    assert version.version_number == 1
+    assert [chunk.external_chunk_id for chunk in persisted_chunks] == [
+        chunk.id for chunk in chunks
+    ]
+    assert len(repository.chunks) == len(chunks)
+
+
+def test_persistence_service_reuses_version_through_repository_contract() -> None:
+    repository = PostgreSQLRepositoryContractDouble()
+    provider = FakeEmbeddingProvider([make_result(0.1), make_result(0.2)])
+    orchestrator = EmbeddingOrchestrationService(
+        provider,
+        model_id="test-embedding-model",
+        dimensions=1024,
+        max_chunks_per_operation=20,
+        chunking_config=ChunkingConfig(),
+    )
+    service = EmbeddingPersistenceService(orchestrator, repository)
+    chunks = make_chunks()
+    arguments = (
+        "owner-1",
+        "doc-1",
+        "resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+        b"resume",
+    )
+
+    version, created, persisted_chunks = service.persist_document(*arguments, chunks)
+    reused_version, created_again, reused_chunks = service.persist_document(
+        *arguments, chunks
+    )
+    operation = service.process_embeddings("owner-1", version.id, chunks)
+
+    assert not hasattr(repository, "chunks")
+    assert created is True
+    assert created_again is False
+    assert reused_version.id == version.id
+    assert reused_chunks == persisted_chunks
+    assert [chunk.external_chunk_id for chunk in reused_chunks] == [
+        chunk.id for chunk in chunks
+    ]
+    assert operation.status == "succeeded"
+    assert len(repository._storage.embeddings) == len(chunks)
 
 
 def test_duplicate_processing_reuses_existing_compatible_embeddings() -> None:
