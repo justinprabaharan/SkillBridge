@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,13 +38,31 @@ class Settings(BaseSettings):
     chunker_version: str = "structure-recursive-v1"
     cors_origins: str = "http://localhost:5173"
     data_dir: str = "data"
-    database_url: str = (
+    database_url: SecretStr = SecretStr(
         "postgresql+psycopg://skillbridge:skillbridge@localhost:5432/skillbridge"
     )
-    postgres_integration_test_database_url: str | None = None
+    postgres_integration_test_enabled: bool = False
+    postgres_integration_test_database_url: SecretStr | None = None
     postgres_integration_test_allow_migrations: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def protect_database_urls(cls, values: object) -> object:
+        if isinstance(values, dict):
+            for name in (
+                "database_url",
+                "postgres_integration_test_database_url",
+            ):
+                database_url = values.get(name)
+                if isinstance(database_url, str):
+                    values[name] = SecretStr(database_url)
+                elif database_url is not None and not isinstance(
+                    database_url, SecretStr
+                ):
+                    values[name] = []
+        return values
 
     @model_validator(mode="after")
     def validate_chunking(self) -> "Settings":

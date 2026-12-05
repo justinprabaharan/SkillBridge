@@ -1,12 +1,23 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from inspect import unwrap
+import logging
+import traceback
 from typing import Literal
+from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr, ValidationError
+from sqlalchemy.engine import Engine, URL
 
 from app.config import Settings
-from app.database import verify_integration_database
+import app.database as database
+from app.database import (
+    configure_migration_database_url,
+    create_database_engine,
+    verify_integration_database,
+)
 from app.embedding_service import (
     EmbeddedChunk,
     EmbeddingOperationError,
@@ -24,6 +35,7 @@ from app.persistence import (
     InMemoryPersistenceRepository,
     content_fingerprint,
 )
+import conftest
 
 
 class FakeEmbeddingProvider:
@@ -426,21 +438,453 @@ def test_1024_dimensions_are_required_for_persistence() -> None:
         )
 
 
-def test_integration_database_requires_explicit_test_target() -> None:
-    with pytest.raises(ValueError, match="without 'test'"):
-        verify_integration_database(
-            "postgresql+psycopg://user:pass@localhost/skillbridge"
+def make_integration_url(
+    *,
+    drivername: str = "postgresql+psycopg",
+    username: str | None = "skillbridge",
+    password: str | None = None,
+    host: str | None = "127.0.0.1",
+    port: int | None = 5433,
+    database: str | None = "skillbridge_test",
+    query: Mapping[str, Sequence[str] | str] | None = None,
+) -> URL:
+    url = URL.create(
+        drivername=drivername,
+        username=username,
+        password=password if password is not None else f"synthetic-{uuid4()}",
+        host=host,
+        port=port,
+        database=database,
+    )
+    if query is not None:
+        url = url.set(query=query)
+    return url
+
+
+def _traceback_output(
+    error: BaseException,
+) -> tuple[str, str, tuple[str, ...]]:
+    ordinary = "".join(traceback.format_exception(error))
+    captured = traceback.TracebackException.from_exception(error, capture_locals=True)
+    captured_output = "".join(captured.format())
+    local_representations = tuple(
+        representation
+        for frame in captured.stack
+        for representation in (frame.locals or {}).values()
+    )
+    return ordinary, captured_output, local_representations
+
+
+def _capture_validation_traceback(
+    database_url: SecretStr,
+) -> tuple[str, str, tuple[str, ...]]:
+    try:
+        verify_integration_database(database_url)
+    except ValueError as error:
+        return _traceback_output(error)
+    raise AssertionError("The invalid integration URL unexpectedly passed validation.")
+
+
+def _capture_engine_failure_traceback(
+    database_url: SecretStr,
+) -> tuple[str, str, tuple[str, ...]]:
+    try:
+        create_database_engine(database_url)
+    except RuntimeError as error:
+        return _traceback_output(error)
+    raise AssertionError("The mocked engine construction unexpectedly succeeded.")
+
+
+def _assert_traceback_redacts_url(
+    output: tuple[str, str, tuple[str, ...]],
+    password: str,
+    full_url: str,
+) -> None:
+    ordinary, captured, local_representations = output
+    for item in (ordinary, captured, *local_representations):
+        assert password not in item
+        assert full_url not in item
+
+
+def test_secret_str_representations_hide_password() -> None:
+    password = f"synthetic-{uuid4()}"
+    secret = SecretStr(password)
+
+    assert password not in str(secret)
+    assert password not in repr(secret)
+
+
+def test_sqlalchemy_url_representation_hides_password() -> None:
+    url = make_integration_url()
+
+    assert url.password is not None
+    assert url.password not in repr(url)
+    assert url.render_as_string(hide_password=False) not in repr(url)
+
+
+def test_database_configuration_is_a_secret_str(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = make_integration_url()
+    full_url = url.render_as_string(hide_password=False)
+    monkeypatch.setenv("DATABASE_URL", full_url)
+
+    settings = Settings()
+
+    assert isinstance(settings.database_url, SecretStr)
+    assert full_url not in repr(settings)
+
+
+def test_integration_settings_representations_hide_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    password = f"synthetic-{uuid4()}"
+    url = make_integration_url(password=password)
+    monkeypatch.setenv(
+        "POSTGRES_INTEGRATION_TEST_DATABASE_URL",
+        url.render_as_string(hide_password=False),
+    )
+    settings = Settings()
+
+    assert password not in repr(settings)
+    assert password not in str(settings)
+    assert settings.postgres_integration_test_database_url is not None
+    assert (
+        verify_integration_database(settings.postgres_integration_test_database_url)
+        == url
+    )
+
+
+def test_settings_validation_error_hides_integration_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    password = f"synthetic-{uuid4()}"
+    url = make_integration_url(password=password)
+    monkeypatch.setenv(
+        "POSTGRES_INTEGRATION_TEST_DATABASE_URL",
+        url.render_as_string(hide_password=False),
+    )
+    monkeypatch.setenv("CHUNK_OVERLAP", "1000")
+
+    with pytest.raises(ValidationError) as error:
+        Settings()
+
+    assert password not in str(error.value)
+    assert password not in repr(error.value)
+    assert password not in repr(error.value.errors())
+
+
+def test_settings_structured_type_error_hides_integration_password() -> None:
+    password = f"synthetic-{uuid4()}"
+    url = make_integration_url(password=password)
+
+    with pytest.raises(ValidationError) as error:
+        Settings.model_validate(
+            {
+                "postgres_integration_test_database_url": [
+                    url.render_as_string(hide_password=False)
+                ]
+            }
         )
 
+    assert password not in repr(error.value.errors())
 
-@pytest.mark.skipif(
-    not Settings(_env_file=None).postgres_integration_test_database_url
-    or not Settings(_env_file=None).postgres_integration_test_allow_migrations,
-    reason="PostgreSQL integration test is opt-in",
+
+def test_integration_fixture_url_representation_hides_password(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = make_integration_url(port=5434)
+    password = url.password
+    assert password is not None
+    full_url = url.render_as_string(hide_password=False)
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", "true")
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "true")
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_DATABASE_URL", full_url)
+
+    def unexpected_secret_read() -> dict[str, str]:
+        raise AssertionError("The secret file must not be read.")
+
+    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
+    fixture: Generator[SecretStr, None, None] = unwrap(
+        conftest.postgres_integration_url
+    )()
+    try:
+        secret_url = next(fixture)
+        logging.getLogger(__name__).warning(
+            "Fixture URL: %s %r", secret_url, secret_url
+        )
+        for output in (
+            str(secret_url),
+            repr(secret_url),
+            f"{secret_url}",
+            f"{secret_url!r}",
+            caplog.text,
+        ):
+            assert password not in output
+            assert full_url not in output
+    finally:
+        fixture.close()
+
+
+def test_engine_receives_structured_url_without_connecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected_url = make_integration_url()
+    full_url = expected_url.render_as_string(hide_password=False)
+    received_urls: list[URL] = []
+    original_create_engine = database.create_engine
+
+    def capture_engine(url: URL, **kwargs: object) -> Engine:
+        received_urls.append(url)
+        return original_create_engine(url, **kwargs)
+
+    monkeypatch.setattr(database, "create_engine", capture_engine)
+    engine = create_database_engine(SecretStr(full_url))
+    try:
+        assert received_urls == [expected_url]
+        assert engine.url.username == expected_url.username
+        assert engine.url.password == expected_url.password
+        assert engine.url.host == expected_url.host
+        assert engine.url.port == expected_url.port
+        assert engine.url.database == expected_url.database
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        make_integration_url(host="remote.invalid"),
+        SecretStr("malformed synthetic-password-url"),
+    ],
 )
-def test_postgresql_integration_is_explicitly_configured() -> None:
-    settings = Settings(_env_file=None)
-    url = verify_integration_database(
-        settings.postgres_integration_test_database_url or ""
+def test_validation_tracebacks_do_not_expose_database_credentials(
+    url: URL | SecretStr,
+) -> None:
+    if isinstance(url, URL):
+        password = url.password
+        full_url = url.render_as_string(hide_password=False)
+        secret_url = SecretStr(full_url)
+    else:
+        password = "synthetic-password"
+        full_url = str(url.get_secret_value())
+        secret_url = url
+
+    assert password is not None
+    output = _capture_validation_traceback(secret_url)
+
+    _assert_traceback_redacts_url(output, password, full_url)
+
+
+def test_engine_failure_traceback_does_not_expose_database_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = make_integration_url()
+    password = url.password
+    full_url = url.render_as_string(hide_password=False)
+
+    def fail_engine(url: URL, **kwargs: object) -> Engine:
+        raise RuntimeError("Synthetic engine-construction failure.")
+
+    monkeypatch.setattr(database, "create_engine", fail_engine)
+    output = _capture_engine_failure_traceback(SecretStr(full_url))
+
+    assert password is not None
+    _assert_traceback_redacts_url(output, password, full_url)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "expected_exception", "message"),
+    [
+        ("false", pytest.skip.Exception, "were not requested"),
+        ("true", pytest.fail.Exception, "require explicit migration opt-in"),
+    ],
+)
+def test_integration_fixture_stops_before_reading_secrets_without_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: str,
+    expected_exception: type[BaseException],
+    message: str,
+) -> None:
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", enabled)
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "false")
+
+    def unexpected_secret_read() -> dict[str, str]:
+        raise AssertionError("The secret file must not be read.")
+
+    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
+    fixture: Iterator[SecretStr] = unwrap(conftest.postgres_integration_url)()
+
+    with pytest.raises(expected_exception, match=message):
+        next(fixture)
+
+
+def test_integration_fixture_accepts_matching_secret_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    password = f"synthetic-{uuid4()}"
+    url = make_integration_url(password=password)
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", "true")
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "true")
+    monkeypatch.setenv(
+        "POSTGRES_INTEGRATION_TEST_DATABASE_URL",
+        url.render_as_string(hide_password=False),
     )
-    assert "test" in url
+    monkeypatch.setattr(
+        conftest,
+        "_read_postgres_secret_file",
+        lambda: {
+            "POSTGRES_DB": "skillbridge_test",
+            "POSTGRES_USER": "skillbridge",
+            "POSTGRES_PASSWORD": password,
+        },
+    )
+    fixture: Generator[SecretStr, None, None] = unwrap(
+        conftest.postgres_integration_url
+    )()
+    try:
+        assert next(fixture) == SecretStr(url.render_as_string(hide_password=False))
+    finally:
+        fixture.close()
+
+
+def test_integration_fixture_uses_isolated_url_without_existing_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = make_integration_url(port=5434)
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", "true")
+    monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "true")
+    monkeypatch.setenv(
+        "POSTGRES_INTEGRATION_TEST_DATABASE_URL",
+        url.render_as_string(hide_password=False),
+    )
+
+    def unexpected_secret_read() -> dict[str, str]:
+        raise AssertionError("The existing secret file must not be read.")
+
+    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
+    fixture: Generator[SecretStr, None, None] = unwrap(
+        conftest.postgres_integration_url
+    )()
+    try:
+        assert next(fixture) == SecretStr(url.render_as_string(hide_password=False))
+    finally:
+        fixture.close()
+
+
+def test_integration_database_accepts_isolated_test_port() -> None:
+    url = make_integration_url(port=5434)
+
+    assert verify_integration_database(url) == url
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_integration_database_accepts_only_approved_loopback_hosts(
+    host: str,
+) -> None:
+    url = make_integration_url(host=host)
+
+    assert verify_integration_database(url) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        make_integration_url(drivername="sqlite"),
+        make_integration_url(drivername="postgresql+asyncpg"),
+        make_integration_url(database="skillbridge"),
+        make_integration_url(host="db.example.com"),
+        make_integration_url(port=5432),
+        make_integration_url(port=5435),
+        make_integration_url(username=""),
+        make_integration_url(password=""),
+        make_integration_url(query={"sslmode": "require"}),
+    ],
+)
+def test_integration_database_rejects_unsafe_url_configurations(
+    url: URL,
+) -> None:
+    with pytest.raises(ValueError):
+        verify_integration_database(url)
+
+
+def test_integration_database_rejects_missing_or_malformed_urls() -> None:
+    for url in (SecretStr(""), SecretStr("not a URL")):
+        with pytest.raises(ValueError):
+            verify_integration_database(url)
+
+
+def test_integration_database_errors_do_not_expose_password() -> None:
+    password = f"synthetic-{uuid4()}"
+    url = make_integration_url(password=password, host="remote.invalid")
+
+    with pytest.raises(ValueError) as error:
+        verify_integration_database(url)
+
+    assert password not in str(error.value)
+    assert url.render_as_string(hide_password=False) not in str(error.value)
+
+
+def test_integration_migrations_require_explicit_migration_opt_in() -> None:
+    configuration = {"sqlalchemy.url": "ini-url"}
+    application_url = make_integration_url()
+    integration_url = make_integration_url()
+
+    with pytest.raises(RuntimeError, match="explicit migration opt-in"):
+        configure_migration_database_url(
+            configuration,
+            database_url=application_url,
+            integration_enabled=True,
+            integration_database_url=integration_url,
+            allow_integration_migrations=False,
+        )
+
+    assert configuration["sqlalchemy.url"] == "ini-url"
+
+
+def test_integration_migrations_do_not_fall_back_to_application_url() -> None:
+    configuration = {"sqlalchemy.url": "ini-url"}
+    application_url = make_integration_url()
+
+    with pytest.raises(ValueError, match="integration database URL is required"):
+        configure_migration_database_url(
+            configuration,
+            database_url=application_url,
+            integration_enabled=True,
+            integration_database_url=None,
+            allow_integration_migrations=True,
+        )
+
+    assert configuration["sqlalchemy.url"] == "ini-url"
+
+
+def test_integration_migrations_select_only_the_dedicated_url() -> None:
+    configuration = {"sqlalchemy.url": "ini-url"}
+    application_url = make_integration_url()
+    integration_url = make_integration_url()
+
+    configure_migration_database_url(
+        configuration,
+        database_url=application_url,
+        integration_enabled=True,
+        integration_database_url=integration_url,
+        allow_integration_migrations=True,
+    )
+
+    assert configuration["sqlalchemy.url"] == integration_url
+
+
+def test_normal_migrations_keep_the_application_database_url() -> None:
+    configuration = {"sqlalchemy.url": "ini-url"}
+    application_url = make_integration_url()
+
+    configure_migration_database_url(
+        configuration,
+        database_url=application_url,
+        integration_enabled=False,
+        integration_database_url=None,
+        allow_integration_migrations=False,
+    )
+
+    assert configuration["sqlalchemy.url"] == application_url
