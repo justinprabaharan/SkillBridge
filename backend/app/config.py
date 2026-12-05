@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +15,9 @@ class Settings(BaseSettings):
     bedrock_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     bedrock_max_output_tokens: int = Field(default=4096, ge=1)
     bedrock_temperature: float | None = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+    embedding_model_id: str = "amazon.titan-embed-text-v2:0"
+    embedding_dimensions: Literal[256, 512, 1024] = 1024
+    embedding_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     anthropic_api_key: str | None = None
     anthropic_model_id: str | None = None
     max_upload_size_mb: int = Field(default=10, ge=1)
