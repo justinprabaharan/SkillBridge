@@ -207,6 +207,37 @@ class EmbeddingOrchestrationService:
             generated_at=generated_at,
         )
 
+    def embed_query(self, query: str) -> tuple[float, ...]:
+        """Embed one retrieval query with the same model and validation as chunks."""
+        if not isinstance(query, str) or not query.strip():
+            raise EmbeddingInputError("A non-empty query is required.")
+        operation_id = str(uuid4())
+        started_ns = perf_counter_ns()
+        try:
+            result = self.provider.embed(query)
+            vector = self._validate_result(result)
+        except (EmbeddingProviderError, _EmbeddingOutputError) as exc:
+            self._log_failure(operation_id, 1, 0, started_ns)
+            raise EmbeddingOperationError(
+                str(exc),
+                operation_id=operation_id,
+                requests_made=1,
+                input_tokens=0,
+            ) from None
+        logger.info(
+            "Query embedding completed",
+            extra={
+                "operation_id": operation_id,
+                "model_id": self.model_id,
+                "dimensions": self.dimensions,
+                "requests_made": 1,
+                "input_tokens": result.input_tokens,
+                "latency_ms": max(0, (perf_counter_ns() - started_ns) // 1_000_000),
+                "outcome": "succeeded",
+            },
+        )
+        return vector
+
     def _validate_batch(
         self,
         chunks: Sequence[Chunk],

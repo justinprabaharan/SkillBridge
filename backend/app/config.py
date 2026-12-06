@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     postgres_integration_test_database_url: SecretStr | None = None
     postgres_integration_test_allow_migrations: bool = False
     document_store: Literal["memory", "postgres"] = "memory"
+    retrieval_mode: Literal["lexical", "hybrid"] = "lexical"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -84,6 +85,18 @@ class Settings(BaseSettings):
             or not self.chunker_version.strip()
         ):
             raise ValueError("Invalid chunking configuration.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_hybrid_retrieval(self) -> "Settings":
+        if self.retrieval_mode == "hybrid" and (
+            self.document_store != "postgres"
+            or not self.embedding_live_execution_enabled
+        ):
+            raise ValueError(
+                "Hybrid retrieval requires DOCUMENT_STORE=postgres and "
+                "EMBEDDING_LIVE_EXECUTION_ENABLED=true."
+            )
         return self
 
     @property

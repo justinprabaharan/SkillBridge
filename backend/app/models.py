@@ -181,6 +181,18 @@ class ChatRequest(BaseModel):
     analysis: AnalysisResponse
 
 
+class RetrievalSummary(BaseModel):
+    """How the evidence was found; present only for hybrid retrieval."""
+
+    mode: Literal["hybrid"] = "hybrid"
+    lexical_candidates: int = Field(ge=0)
+    vector_candidates: int = Field(ge=0)
+    unembedded_chunks: int = Field(ge=0)
+    degraded: bool
+    insufficient_evidence: bool
+
+
 class ChatResponse(BaseModel):
     answer: str
     evidence: list[Evidence]
+    retrieval: RetrievalSummary | None = None

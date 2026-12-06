@@ -1,6 +1,8 @@
+from collections.abc import Sequence
 from typing import Protocol
 
-from sqlalchemy import text
+from pgvector.sqlalchemy import Vector  # type: ignore[import-untyped]
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine, RowMapping
 from uuid import uuid4
 
@@ -8,6 +10,7 @@ from .config import Settings
 from .database import create_database_engine
 from .models import Chunk, Document, DocumentType
 from .persistence import INSERT_CHUNK_SQL, chunk_insert_params
+from .retrieval import VectorHit, VectorSearchResult
 from .store import ChunkStore, bm25_rank
 
 
@@ -112,6 +115,26 @@ _CHUNK_COLUMNS = """
     c.estimated_token_count, c.page_number, c.section, c.section_type,
     c.filename, c.source_block_type, c.table_id, c.table_row_index,
     c.table_header, c.source_start_offset, c.source_end_offset
+"""
+
+
+# Current, active versions only; stale versions and deleted documents never match.
+_CURRENT_CHUNK_SCOPE = """
+    FROM documents d
+    JOIN document_versions dv ON dv.document_id = d.id AND dv.is_current
+    JOIN document_chunks c ON c.document_version_id = dv.id
+"""
+_CURRENT_CHUNK_FILTER = """
+    d.owner_id = :owner_id AND d.status = 'active'
+    AND (CAST(:document_id AS text) IS NULL OR d.id = :document_id)
+    AND (CAST(:document_type AS text) IS NULL OR d.document_type = :document_type)
+"""
+# A zero vector has an undefined cosine distance, so it is not a usable embedding.
+_USABLE_EMBEDDING = """
+    e.embedding_model_id = :model_id
+    AND e.preprocessing_version = :preprocessing_version
+    AND e.embedding_dimensions = :dimensions
+    AND vector_norm(e.vector) > 0
 """
 
 
@@ -259,6 +282,64 @@ class PostgreSQLDocumentCatalog:
                 connection, owner_id, document_id, document_type
             )
         return bm25_rank(query, candidates, top_k)
+
+    def vector_search(
+        self,
+        query_vector: Sequence[float],
+        *,
+        owner_id: str,
+        model_id: str,
+        preprocessing_version: str,
+        top_k: int,
+        document_type: DocumentType | None = None,
+        document_id: str | None = None,
+    ) -> VectorSearchResult:
+        """Nearest chunks by cosine distance, ranked and filtered inside PostgreSQL."""
+        if top_k < 1 or not query_vector:
+            raise ValueError("A query vector and a positive top_k are required.")
+        dimensions = len(query_vector)
+        params = {
+            "owner_id": owner_id,
+            "document_id": document_id,
+            "document_type": document_type.value if document_type else None,
+            "model_id": model_id,
+            "preprocessing_version": preprocessing_version,
+            "dimensions": dimensions,
+        }
+        hits_statement = text(
+            f"""
+            SELECT {_CHUNK_COLUMNS}, (e.vector <=> :query_vector) AS distance
+            {_CURRENT_CHUNK_SCOPE}
+            JOIN embeddings e ON e.chunk_id = c.id AND e.document_version_id = dv.id
+            WHERE {_CURRENT_CHUNK_FILTER}
+              AND {_USABLE_EMBEDDING}
+            ORDER BY e.vector <=> :query_vector, d.id, c.chunk_index
+            LIMIT :top_k
+            """
+        ).bindparams(bindparam("query_vector", type_=Vector(dimensions)))
+        unembedded_statement = text(
+            f"""
+            SELECT count(*)
+            {_CURRENT_CHUNK_SCOPE}
+            WHERE {_CURRENT_CHUNK_FILTER}
+              AND NOT EXISTS (
+                  SELECT 1 FROM embeddings e
+                  WHERE e.chunk_id = c.id AND {_USABLE_EMBEDDING}
+              )
+            """
+        )
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                hits_statement,
+                {**params, "query_vector": tuple(query_vector), "top_k": top_k},
+            ).mappings()
+            hits = tuple(
+                VectorHit(_chunk_from_row(row), float(row["distance"])) for row in rows
+            )
+            unembedded = connection.execute(
+                unembedded_statement, params
+            ).scalar_one()
+        return VectorSearchResult(hits, int(unembedded))
 
     def _load(
         self, connection: Connection, owner_id: str, document_id: str | None

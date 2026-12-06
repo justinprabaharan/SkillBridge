@@ -18,9 +18,13 @@ _QUERY_STOP_WORDS = {
 }
 
 
+def lexical_query_terms(query: str) -> set[str]:
+    return set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
+
+
 def bm25_rank(query: str, candidates: list[Chunk], top_k: int) -> list[Chunk]:
     """Rank already-filtered candidates; callers enforce ownership and document scope."""
-    query_terms = set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
+    query_terms = lexical_query_terms(query)
     if not query_terms:
         return candidates[:top_k]
     term_counts = [Counter(_TOKEN.findall(chunk.text.lower())) for chunk in candidates]
@@ -74,7 +78,7 @@ class ChunkStore:
         document_id: str | None = None,
     ) -> list[Chunk]:
         candidates = [
-            chunk for chunk in self._chunks.values()
+            chunk for chunk in list(self._chunks.values())
             if chunk.owner_id == owner_id
             and (document_type is None or chunk.document_type == document_type)
             and (document_id is None or chunk.document_id == document_id)
