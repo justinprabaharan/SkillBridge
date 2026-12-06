@@ -50,7 +50,11 @@ Open `http://127.0.0.1:5173`. The commands above explicitly select mock mode and
 3. Ask a question under the selected job, for example about experience alignment, missing skills, weaknesses, or interview preparation. After changing either selection, analyze again before asking about that pair. Delete buttons remove documents from the backend.
 4. Review the result critically. In mock mode the result is only a word-overlap preview, with no score or reliable answer. In Bedrock mode the score is not a hiring probability, and generated answers and recommendations may be incorrect.
 
-The prototype stores uploaded documents, extracted text, and the latest analysis per development identity and document pair in backend process memory until the backend restarts or a document is deleted. Refreshing the page reloads the document list but loses the selections and displayed analysis. There is no authentication or durable storage. Bedrock analysis and chat require configured AWS credentials, permission, model access and network connectivity, can incur charges, and send extracted document text or retrieved excerpts to AWS. See the Bedrock section below before enabling it.
+By default the prototype keeps uploaded documents, extracted text and chunks in backend process memory until the backend restarts or a document is deleted. The latest analysis per development identity and document pair is always process-local. Refreshing the page reloads the document list but loses the selections and displayed analysis. There is no authentication. Bedrock analysis and chat require configured AWS credentials, permission, model access and network connectivity, can incur charges, and send extracted document text or retrieved excerpts to AWS. See the Bedrock section below before enabling it.
+
+### PostgreSQL document storage (optional)
+
+Set `DOCUMENT_STORE=postgres` and configure `DATABASE_URL` to store documents and chunks in PostgreSQL. PostgreSQL mode fails if the URL is missing or migrations have not been applied. Apply migrations first with `cd backend` then `alembic upgrade head`. Integration tests require an explicit URL for `127.0.0.1:5434` and verify the database identity before migration. The existing PostgreSQL test container uses tmpfs, so its data is not persistent across container restarts; persistent storage is future work. Chat retrieval stays BM25 lexical ranking, scoped to the owner and the document's current version. Analyses and document-version invalidation counters remain process-local. Embeddings and vector retrieval are not used. The default is `DOCUMENT_STORE=memory`.
 
 ### Frontend verification
 
@@ -144,6 +148,6 @@ BM25 is used because retrieval is limited to the selected documents and determin
 4. **M4 User experience:** one-resume/multi-job workflow, loading/error states, and an evidence and skill-gap dashboard; live provider validation remains outstanding.
 5. **M5 Quality and evaluation:** synthetic datasets, extraction/classification/evidence/score metrics, hallucination checks, latency, and cost tracking.
 
-Embeddings, vector databases, RAG, LangChain/LangGraph, agents, and tool calling remain deferred. Document storage is process-local; persistence and authentication remain future enhancements.
+Embeddings, vector databases, RAG, LangChain/LangGraph, agents, and tool calling remain deferred. Document storage is process-local unless `DOCUMENT_STORE=postgres` is set; authentication remains a future enhancement.
 
 Synthetic evaluation datasets and deterministic offline score-arithmetic checks exist, but they do not establish model accuracy. Live model-quality evaluation remains unverified. See the [evaluation documentation](docs/evaluation.md).
