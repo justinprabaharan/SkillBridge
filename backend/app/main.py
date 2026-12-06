@@ -1,17 +1,32 @@
 import logging
 import json
 import re
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from typing import ContextManager
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from .analysis import AnalysisOutputError, analyze_documents
+from .catalog import DocumentCatalog, build_document_catalog
 from .config import get_settings
 from .identity import get_current_owner_id
 from .ingestion import ChunkingConfig, DocumentValidationError, chunk_text, extract_document
@@ -34,8 +49,8 @@ from .providers import (
     SUCCESSFUL_STOP_REASONS,
     build_provider,
 )
+from .persistence import content_fingerprint
 from .preview import lexical_preview, preview_answer
-from .store import ChunkStore
 
 logger = logging.getLogger(__name__)
 
@@ -90,27 +105,97 @@ def _log_analysis_output_error(exc: AnalysisOutputError) -> None:
 
 settings = get_settings()
 provider = build_provider(settings)
-app = FastAPI(title=settings.app_name, version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.allowed_origins,
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-documents: dict[str, Document] = {}
-chunks = ChunkStore()
-analyses: dict[tuple[str, str, str], dict] = {}
-document_versions: dict[str, int] = {}
-store_lock = RLock()
+AnalysisKey = tuple[str, str, str]
+DocumentVersionSnapshot = tuple[str, int]
 
 
-def _invalidate_analyses_for_document(owner_id: str, document_id: str) -> None:
-    document_versions[document_id] = document_versions.get(document_id, 0) + 1
-    for key in list(analyses):
+class ApplicationState:
+    def __init__(self) -> None:
+        self.analyses: dict[AnalysisKey, dict[str, object]] = {}
+        self.document_versions: dict[str, int] = {}
+        self.analysis_versions: dict[
+            AnalysisKey, tuple[DocumentVersionSnapshot, DocumentVersionSnapshot]
+        ] = {}
+        self.lock: ContextManager[object] = RLock()
+
+    def clear(self) -> None:
+        self.analyses.clear()
+        self.document_versions.clear()
+        self.analysis_versions.clear()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    state = ApplicationState()
+    app.state.runtime = state
+    catalog: DocumentCatalog | None = None
+    try:
+        catalog = await run_in_threadpool(build_document_catalog, settings)
+        app.state.catalog = catalog
+        yield
+    finally:
+        try:
+            if catalog is not None:
+                await run_in_threadpool(catalog.close)
+        finally:
+            state.clear()
+            if hasattr(app.state, "catalog"):
+                del app.state.catalog
+            del app.state.runtime
+
+
+router = APIRouter()
+
+
+def _storage_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("Document storage failed: %s", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Document storage is unavailable."})
+
+
+def get_catalog(request: Request) -> DocumentCatalog:
+    return request.app.state.catalog
+
+
+def get_application_state(request: Request) -> ApplicationState:
+    return request.app.state.runtime
+
+
+def _document_version_snapshot(
+    catalog: DocumentCatalog,
+    state: ApplicationState,
+    owner_id: str,
+    document: Document,
+) -> DocumentVersionSnapshot | None:
+    version_id = catalog.get_document_version(owner_id, document.id)
+    if version_id is None:
+        return None
+    return version_id, state.document_versions.get(document.id, 0)
+
+
+def _unchanged(
+    catalog: DocumentCatalog,
+    state: ApplicationState,
+    owner_id: str,
+    document: Document,
+    version: DocumentVersionSnapshot,
+) -> bool:
+    return (
+        catalog.get_document_version(owner_id, document.id) == version[0]
+        and state.document_versions.get(document.id, 0) == version[1]
+    )
+
+
+def _invalidate_analyses_for_document(
+    state: ApplicationState, owner_id: str, document_id: str
+) -> None:
+    state.document_versions[document_id] = (
+        state.document_versions.get(document_id, 0) + 1
+    )
+    for key in list(state.analyses):
         if key[0] == owner_id and document_id in key[1:]:
-            del analyses[key]
+            del state.analyses[key]
+            state.analysis_versions.pop(key, None)
 
 
 def _validate_upload(upload: UploadFile, data: bytes) -> None:
@@ -162,16 +247,19 @@ async def _ingest(
     upload: UploadFile,
     document_type: DocumentType,
     owner_id: str,
+    catalog: DocumentCatalog,
+    state: ApplicationState,
     replaces_document_id: str | None = None,
 ) -> Document:
-    with store_lock:
-        replaced_document = documents.get(replaces_document_id) if replaces_document_id else None
-        if replaces_document_id and (
-            not replaced_document
-            or replaced_document.owner_id != owner_id
-            or replaced_document.document_type != document_type
-        ):
-            raise HTTPException(status_code=404, detail="Replacement document not found.")
+    replaced_document = (
+        await run_in_threadpool(catalog.get_document, owner_id, replaces_document_id)
+        if replaces_document_id
+        else None
+    )
+    if replaces_document_id and (
+        not replaced_document or replaced_document.document_type != document_type
+    ):
+        raise HTTPException(status_code=404, detail="Replacement document not found.")
 
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     data = await upload.read(max_bytes + 1)
@@ -214,76 +302,129 @@ async def _ingest(
         created_at=datetime.now(timezone.utc),
         chunks=document_chunks,
     )
-    with store_lock:
-        if replaced_document is not None and documents.get(replaced_document.id) is not replaced_document:
-            raise HTTPException(status_code=404, detail="Replacement document not found.")
-        documents[document_id] = document
-        document_versions[document_id] = 0
-        chunks.add(document_chunks)
-        if replaced_document is not None:
-            _invalidate_analyses_for_document(owner_id, replaced_document.id)
+    await run_in_threadpool(
+        _commit_upload,
+        catalog,
+        state,
+        document,
+        content_fingerprint(data),
+        replaced_document,
+    )
     return document
 
 
-@app.get("/api/health")
+def _commit_upload(
+    catalog: DocumentCatalog,
+    state: ApplicationState,
+    document: Document,
+    fingerprint: str,
+    replaced_document: Document | None,
+) -> None:
+    with state.lock:
+        if replaced_document is not None and (
+            catalog.get_document(document.owner_id, replaced_document.id) is None
+        ):
+            raise HTTPException(status_code=404, detail="Replacement document not found.")
+        catalog.save_document(document, fingerprint)
+        state.document_versions[document.id] = 0
+        if replaced_document is not None:
+            _invalidate_analyses_for_document(
+                state, document.owner_id, replaced_document.id
+            )
+
+
+@router.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "environment": settings.environment}
 
 
-@app.post("/api/documents/resume", response_model=Document)
+@router.get("/api/ready")
+def readiness(catalog: DocumentCatalog = Depends(get_catalog)) -> JSONResponse:
+    try:
+        if catalog.check_ready():
+            return JSONResponse(
+                content={"status": "ready", "environment": settings.environment}
+            )
+    except SQLAlchemyError as exc:
+        logger.warning(
+            "Document storage readiness check failed: %s", type(exc).__name__
+        )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Document storage is unavailable."},
+    )
+
+
+@router.post("/api/documents/resume", response_model=Document)
 async def upload_resume(
     file: UploadFile = File(...),
     replaces_document_id: str | None = Form(default=None),
     owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+    state: ApplicationState = Depends(get_application_state),
 ) -> Document:
-    return await _ingest(file, DocumentType.RESUME, owner_id, replaces_document_id)
+    return await _ingest(
+        file, DocumentType.RESUME, owner_id, catalog, state, replaces_document_id
+    )
 
 
-@app.post("/api/documents/jobs", response_model=Document)
+@router.post("/api/documents/jobs", response_model=Document)
 async def upload_job(
     file: UploadFile = File(...),
     replaces_document_id: str | None = Form(default=None),
     owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+    state: ApplicationState = Depends(get_application_state),
 ) -> Document:
-    return await _ingest(file, DocumentType.JOB, owner_id, replaces_document_id)
+    return await _ingest(
+        file, DocumentType.JOB, owner_id, catalog, state, replaces_document_id
+    )
 
 
-@app.get("/api/documents", response_model=list[Document])
-def list_documents(owner_id: str = Depends(get_current_owner_id)) -> list[Document]:
-    with store_lock:
-        return [document for document in documents.values() if document.owner_id == owner_id]
+@router.get("/api/documents", response_model=list[Document])
+def list_documents(
+    owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+) -> list[Document]:
+    return catalog.list_documents(owner_id)
 
 
-@app.delete("/api/documents/{document_id}", status_code=204)
+@router.delete("/api/documents/{document_id}", status_code=204)
 def delete_document(
     document_id: str,
     owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+    state: ApplicationState = Depends(get_application_state),
 ) -> None:
-    with store_lock:
-        document = documents.get(document_id)
-        if not document or document.owner_id != owner_id:
+    with state.lock:
+        if not catalog.delete_document(owner_id, document_id):
             raise HTTPException(status_code=404, detail="Document not found.")
-        del documents[document_id]
-        chunks.delete_document(document_id, owner_id)
-        _invalidate_analyses_for_document(owner_id, document_id)
-        document_versions.pop(document_id, None)
+        _invalidate_analyses_for_document(state, owner_id, document_id)
+        state.document_versions.pop(document_id, None)
 
 
-@app.post("/api/analysis/{job_id}", response_model=AnalysisResponse)
+@router.post("/api/analysis/{job_id}", response_model=AnalysisResponse)
 def analyze_job(
     job_id: str,
     resume_id: str,
     owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+    state: ApplicationState = Depends(get_application_state),
 ) -> AnalysisResponse:
-    with store_lock:
-        job = documents.get(job_id)
-        if not job or job.owner_id != owner_id or job.document_type != DocumentType.JOB:
+    with state.lock:
+        job = catalog.get_document(owner_id, job_id)
+        if not job or job.document_type != DocumentType.JOB:
             raise HTTPException(status_code=404, detail="Job document not found.")
-        resume = documents.get(resume_id)
-        if not resume or resume.owner_id != owner_id or resume.document_type != DocumentType.RESUME:
+        resume = catalog.get_document(owner_id, resume_id)
+        if not resume or resume.document_type != DocumentType.RESUME:
             raise HTTPException(status_code=404, detail="Resume document not found.")
-        resume_version = document_versions.get(resume_id, 0)
-        job_version = document_versions.get(job_id, 0)
+        resume_version = _document_version_snapshot(catalog, state, owner_id, resume)
+        job_version = _document_version_snapshot(catalog, state, owner_id, job)
+        if resume_version is None or job_version is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Documents changed during analysis. Analyze again.",
+            )
     try:
         if isinstance(provider, MockProvider):
             analysis = lexical_preview(resume.chunks, "\n".join(chunk.text for chunk in job.chunks), resume_id, job_id)
@@ -306,43 +447,59 @@ def analyze_job(
     except AnalysisOutputError as exc:
         _log_analysis_output_error(exc)
         raise HTTPException(status_code=502, detail="Analysis provider returned invalid output.") from None
-    with store_lock:
-        if (
-            documents.get(resume_id) is not resume
-            or documents.get(job_id) is not job
-            or document_versions.get(resume_id, 0) != resume_version
-            or document_versions.get(job_id, 0) != job_version
+    with state.lock:
+        if not (
+            _unchanged(catalog, state, owner_id, resume, resume_version)
+            and _unchanged(catalog, state, owner_id, job, job_version)
         ):
             raise HTTPException(status_code=409, detail="Documents changed during analysis. Analyze again.")
         analysis = analysis.model_copy(update={"generation_id": str(uuid4())})
-        analyses[(owner_id, resume_id, job_id)] = analysis.model_dump(mode="json")
+        key = (owner_id, resume_id, job_id)
+        state.analyses[key] = analysis.model_dump(mode="json")
+        state.analysis_versions[key] = (resume_version, job_version)
     return analysis
 
 
-@app.post("/api/chat", response_model=ChatResponse)
+@router.post("/api/chat", response_model=ChatResponse)
 def chat(
     request: ChatRequest,
     owner_id: str = Depends(get_current_owner_id),
+    catalog: DocumentCatalog = Depends(get_catalog),
+    state: ApplicationState = Depends(get_application_state),
 ) -> ChatResponse:
     analysis = request.analysis.model_dump(mode="json")
-    with store_lock:
-        resume = documents.get(request.resume_id)
-        if not resume or resume.owner_id != owner_id or resume.document_type != DocumentType.RESUME:
+    key = (owner_id, request.resume_id, request.job_id)
+    with state.lock:
+        resume = catalog.get_document(owner_id, request.resume_id)
+        if not resume or resume.document_type != DocumentType.RESUME:
             raise HTTPException(status_code=404, detail="Resume document not found.")
-        job = documents.get(request.job_id)
-        if not job or job.owner_id != owner_id or job.document_type != DocumentType.JOB:
+        job = catalog.get_document(owner_id, request.job_id)
+        if not job or job.document_type != DocumentType.JOB:
             raise HTTPException(status_code=404, detail="Job document not found.")
+        versions = state.analysis_versions.get(key)
         if (
             not request.analysis.generation_id
             or request.analysis.resume_id != request.resume_id
             or request.analysis.job_id != request.job_id
-            or analyses.get((owner_id, request.resume_id, request.job_id)) != analysis
+            or state.analyses.get(key) != analysis
+            or versions is None
         ):
-            raise HTTPException(status_code=409, detail="Analysis does not match the selected documents. Analyze the selected job again.")
+            raise HTTPException(
+                status_code=409,
+                detail="Analysis does not match the selected documents. Analyze the selected job again.",
+            )
+        resume_version, job_version = versions
+        if not (
+            _unchanged(catalog, state, owner_id, resume, resume_version)
+            and _unchanged(catalog, state, owner_id, job, job_version)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Analysis does not match the selected documents. Analyze the selected job again.",
+            )
         other_jobs = [
-            document for document in documents.values()
-            if document.owner_id == owner_id
-            and document.document_type == DocumentType.JOB
+            document for document in catalog.list_documents(owner_id)
+            if document.document_type == DocumentType.JOB
             and document.id != job.id
         ]
         question_folded = request.question.casefold()
@@ -366,12 +523,10 @@ def chat(
                 ),
                 evidence=[],
             )
-        resume_version = document_versions.get(request.resume_id, 0)
-        job_version = document_versions.get(request.job_id, 0)
         result = [
             (document, chunk)
             for document in (resume, job)
-            for chunk in chunks.search(
+            for chunk in catalog.search(
                 request.question,
                 top_k=3,
                 document_type=document.document_type,
@@ -439,13 +594,32 @@ def chat(
         except ProviderError:
             logger.error("Chat provider failed.")
             raise HTTPException(status_code=502, detail="Chat provider failed. Check the provider configuration and retry.") from None
-    with store_lock:
+    with state.lock:
         if (
-            documents.get(request.resume_id) is not resume
-            or documents.get(request.job_id) is not job
-            or document_versions.get(request.resume_id, 0) != resume_version
-            or document_versions.get(request.job_id, 0) != job_version
-            or analyses.get((owner_id, request.resume_id, request.job_id)) != analysis
+            not _unchanged(catalog, state, owner_id, resume, resume_version)
+            or not _unchanged(catalog, state, owner_id, job, job_version)
+            or state.analyses.get(key) != analysis
         ):
             raise HTTPException(status_code=409, detail="Documents or analysis changed during chat. Analyze the selected job again.")
     return ChatResponse(answer=answer, evidence=evidence)
+
+
+def create_app() -> FastAPI:
+    application = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.add_exception_handler(SQLAlchemyError, _storage_unavailable)
+    application.include_router(router)
+    return application
+
+
+app = create_app()

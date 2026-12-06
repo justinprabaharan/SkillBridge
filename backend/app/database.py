@@ -6,7 +6,7 @@ from sqlalchemy.engine import Engine, URL, make_url
 from pydantic import SecretStr
 
 
-def _as_sqlalchemy_url(database_url: SecretStr | URL) -> URL:
+def _as_sqlalchemy_url(database_url: SecretStr | URL | None) -> URL:
     if isinstance(database_url, URL):
         return database_url
     if not isinstance(database_url, SecretStr):
@@ -22,7 +22,7 @@ def _as_sqlalchemy_url(database_url: SecretStr | URL) -> URL:
 def configure_migration_database_url(
     configuration: dict[str, Any],
     *,
-    database_url: SecretStr | URL,
+    database_url: SecretStr | URL | None,
     integration_enabled: bool,
     integration_database_url: SecretStr | URL | None,
     allow_integration_migrations: bool,
@@ -46,7 +46,7 @@ def configure_migration_database_url(
     )
 
 
-def create_database_engine(database_url: SecretStr | URL) -> Engine:
+def create_database_engine(database_url: SecretStr | URL | None) -> Engine:
     if (
         isinstance(database_url, SecretStr)
         and not database_url.get_secret_value().strip()
@@ -73,10 +73,10 @@ def verify_integration_database(database_url: SecretStr | URL) -> URL:
         raise ValueError("PostgreSQL integration tests require the psycopg driver.")
     if url.database != "skillbridge_test":
         raise ValueError("Refusing to use a non-test PostgreSQL database.")
-    if (url.host or "").lower() not in {"127.0.0.1", "localhost"}:
+    if url.host != "127.0.0.1":
         raise ValueError("Refusing to use a non-loopback PostgreSQL host.")
-    if url.port not in {5433, 5434}:
-        raise ValueError("Refusing to use an unexpected PostgreSQL port.")
+    if url.port != 5434:
+        raise ValueError("PostgreSQL integration tests require port 5434.")
     if not url.username or not url.username.strip():
         raise ValueError("A PostgreSQL integration username is required.")
     if not url.password or not url.password.strip():

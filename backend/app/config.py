@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,14 +38,23 @@ class Settings(BaseSettings):
     chunker_version: str = "structure-recursive-v1"
     cors_origins: str = "http://localhost:5173"
     data_dir: str = "data"
-    database_url: SecretStr = SecretStr(
-        "postgresql+psycopg://skillbridge:skillbridge@localhost:5432/skillbridge"
-    )
+    database_url: SecretStr | None = None
     postgres_integration_test_enabled: bool = False
     postgres_integration_test_database_url: SecretStr | None = None
     postgres_integration_test_allow_migrations: bool = False
+    document_store: Literal["memory", "postgres"] = "memory"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator("embedding_dimensions", mode="before")
+    @classmethod
+    def parse_embedding_dimensions(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return int(value)
+            except ValueError:
+                return value
+        return value
 
     @model_validator(mode="before")
     @classmethod

@@ -18,6 +18,36 @@ _QUERY_STOP_WORDS = {
 }
 
 
+def bm25_rank(query: str, candidates: list[Chunk], top_k: int) -> list[Chunk]:
+    """Rank already-filtered candidates; callers enforce ownership and document scope."""
+    query_terms = set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
+    if not query_terms:
+        return candidates[:top_k]
+    term_counts = [Counter(_TOKEN.findall(chunk.text.lower())) for chunk in candidates]
+    if not term_counts:
+        return []
+    lengths = [sum(counts.values()) for counts in term_counts]
+    average_length = sum(lengths) / len(lengths)
+    if not average_length:
+        return []
+    frequencies = {
+        term: sum(term in counts for counts in term_counts)
+        for term in query_terms
+    }
+    scores = []
+    for chunk, counts, length in zip(candidates, term_counts, lengths):
+        score = 0.0
+        for term in sorted(query_terms):
+            count = counts[term]
+            if count:
+                idf = log(1 + (len(candidates) - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
+                score += idf * count * 2.2 / (count + 1.2 * (0.25 + 0.75 * length / average_length))
+        if score:
+            scores.append((score, chunk))
+    scores.sort(key=lambda item: item[0], reverse=True)
+    return [chunk for _, chunk in scores[:top_k]]
+
+
 class ChunkStore:
     """Replaceable retrieval store; keeps ownership and document type filters explicit."""
 
@@ -43,39 +73,13 @@ class ChunkStore:
         owner_id: str,
         document_id: str | None = None,
     ) -> list[Chunk]:
-        query_terms = set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
         candidates = [
             chunk for chunk in self._chunks.values()
             if chunk.owner_id == owner_id
             and (document_type is None or chunk.document_type == document_type)
             and (document_id is None or chunk.document_id == document_id)
         ]
-        if not query_terms:
-            return candidates[:top_k]
-        term_counts = [Counter(_TOKEN.findall(chunk.text.lower())) for chunk in candidates]
-        if not term_counts:
-            return []
-        lengths = [sum(counts.values()) for counts in term_counts]
-        average_length = sum(lengths) / len(lengths)
-        if not average_length:
-            return []
-        frequencies = {
-            term: sum(term in counts for counts in term_counts)
-            for term in query_terms
-        }
-        scores = []
-        for chunk, counts, length in zip(candidates, term_counts, lengths):
-            score = 0.0
-            for term in sorted(query_terms):
-                count = counts[term]
-                if count:
-                    idf = log(1 + (len(candidates) - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
-                    score += idf * count * 2.2 / (count + 1.2 * (0.25 + 0.75 * length / average_length))
-            if score:
-                scores.append((score, chunk))
-        scores.sort(key=lambda item: item[0], reverse=True)
-        return [chunk for _, chunk in scores[:top_k]]
-
+        return bm25_rank(query, candidates, top_k)
 
 def extract_candidate_terms(text: str) -> set[str]:
     stop_words = {"and", "the", "with", "for", "from", "that", "this", "you", "are"}

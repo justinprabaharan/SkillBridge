@@ -174,6 +174,51 @@ def content_fingerprint(content: bytes) -> str:
     return sha256(content).hexdigest()
 
 
+INSERT_CHUNK_SQL = text(
+    """
+    INSERT INTO document_chunks
+        (id, external_chunk_id, document_id, document_version_id,
+         chunk_index, extracted_text, estimated_token_count,
+         page_number, section, section_type, filename,
+         source_block_type, table_id, table_row_index, table_header,
+         source_start_offset, source_end_offset,
+         chunker_version, counting_strategy)
+    VALUES
+        (:id, :external_chunk_id, :document_id, :document_version_id,
+         :chunk_index, :extracted_text, :estimated_token_count,
+         :page_number, :section, :section_type, :filename,
+         :source_block_type, :table_id, :table_row_index, :table_header,
+         :source_start_offset, :source_end_offset,
+         :chunker_version, :counting_strategy)
+    ON CONFLICT (document_version_id, external_chunk_id) DO NOTHING
+    """
+)
+
+
+def chunk_insert_params(document_version_id: str, chunk: Chunk) -> dict[str, object]:
+    return {
+        "id": f"{document_version_id}:{chunk.id}",
+        "external_chunk_id": chunk.id,
+        "document_id": chunk.document_id,
+        "document_version_id": document_version_id,
+        "chunk_index": chunk.chunk_sequence - 1,
+        "extracted_text": chunk.text,
+        "estimated_token_count": chunk.estimated_token_count,
+        "page_number": chunk.page_number,
+        "section": chunk.section,
+        "section_type": chunk.section_type,
+        "filename": chunk.filename,
+        "source_block_type": chunk.source_block_type,
+        "table_id": chunk.table_id,
+        "table_row_index": chunk.table_row_index,
+        "table_header": chunk.table_header,
+        "source_start_offset": chunk.source_start_offset,
+        "source_end_offset": chunk.source_end_offset,
+        "chunker_version": chunk.chunker_version,
+        "counting_strategy": chunk.counting_strategy,
+    }
+
+
 class InMemoryPersistenceRepository:
     def __init__(self) -> None:
         self.documents: dict[str, DocumentRecord] = {}
@@ -502,7 +547,12 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
         with self.session_factory() as session:
             document = session.execute(
                 text(
-                    "SELECT id FROM documents WHERE id = :id AND owner_id = :owner_id"
+                    """
+                    SELECT id
+                    FROM documents
+                    WHERE id = :id AND owner_id = :owner_id
+                    FOR UPDATE
+                    """
                 ),
                 {"id": document_id, "owner_id": owner_id},
             ).first()
@@ -715,46 +765,7 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
                     raise ValueError("Chunk ownership or document mismatch")
                 record_id = f"{document_version_id}:{chunk.id}"
                 session.execute(
-                    text(
-                        """
-                        INSERT INTO document_chunks
-                            (id, external_chunk_id, document_id, document_version_id,
-                             chunk_index, extracted_text, estimated_token_count,
-                             page_number, section, section_type, filename,
-                             source_block_type, table_id, table_row_index, table_header,
-                             source_start_offset, source_end_offset,
-                             chunker_version, counting_strategy)
-                        VALUES
-                            (:id, :external_chunk_id, :document_id, :document_version_id,
-                             :chunk_index, :extracted_text, :estimated_token_count,
-                             :page_number, :section, :section_type, :filename,
-                             :source_block_type, :table_id, :table_row_index, :table_header,
-                             :source_start_offset, :source_end_offset,
-                             :chunker_version, :counting_strategy)
-                        ON CONFLICT (document_version_id, external_chunk_id) DO NOTHING
-                        """
-                    ),
-                    {
-                        "id": record_id,
-                        "external_chunk_id": chunk.id,
-                        "document_id": chunk.document_id,
-                        "document_version_id": document_version_id,
-                        "chunk_index": chunk.chunk_sequence - 1,
-                        "extracted_text": chunk.text,
-                        "estimated_token_count": chunk.estimated_token_count,
-                        "page_number": chunk.page_number,
-                        "section": chunk.section,
-                        "section_type": chunk.section_type,
-                        "filename": chunk.filename,
-                        "source_block_type": chunk.source_block_type,
-                        "table_id": chunk.table_id,
-                        "table_row_index": chunk.table_row_index,
-                        "table_header": chunk.table_header,
-                        "source_start_offset": chunk.source_start_offset,
-                        "source_end_offset": chunk.source_end_offset,
-                        "chunker_version": chunk.chunker_version,
-                        "counting_strategy": chunk.counting_strategy,
-                    },
+                    INSERT_CHUNK_SQL, chunk_insert_params(document_version_id, chunk)
                 )
                 records.append(
                     ChunkRecord(
