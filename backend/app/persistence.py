@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from _thread import LockType
 from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 import logging
 import sys
-from threading import Lock, LockType
+from threading import Lock
 from typing import ContextManager, Iterator, Literal, Protocol
 from uuid import uuid4
 
@@ -24,6 +25,10 @@ from .embedding_service import (
 from .models import Chunk, DocumentType, IndexingStatus
 
 logger = logging.getLogger(__name__)
+
+_RETRYABLE_OPERATION_FAILURES = frozenset(
+    {"embedding generation failed", "embedding persistence failed"}
+)
 
 
 @dataclass(frozen=True)
@@ -1232,6 +1237,25 @@ class EmbeddingPersistenceService:
         document_version_id: str,
         chunks: Sequence[Chunk],
     ) -> EmbeddingOperationRecord:
+        with self.repository.indexing_lock(
+            owner_id,
+            document_version_id,
+            self.orchestrator.model_id,
+            self.orchestrator.preprocessing_version,
+        ) as acquired:
+            if not acquired:
+                raise EmbeddingOperationInProgressError(
+                    "An equivalent embedding operation is already running "
+                    "for this document version."
+                )
+            return self._process_locked(owner_id, document_version_id, chunks)
+
+    def _process_locked(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        chunks: Sequence[Chunk],
+    ) -> EmbeddingOperationRecord:
         compatible = self.repository.compatible_chunk_ids(
             owner_id,
             document_version_id,
@@ -1250,76 +1274,170 @@ class EmbeddingPersistenceService:
             self.orchestrator.preprocessing_version,
             len(chunks),
         )
-        if not missing:
-            self.repository.finish(
-                owner_id,
-                operation.id,
-                "succeeded",
-                len(compatible),
-            )
-            return EmbeddingOperationRecord(
-                id=operation.id,
-                document_version_id=operation.document_version_id,
-                model_id=operation.model_id,
-                preprocessing_version=operation.preprocessing_version,
-                status="succeeded",
-                expected_chunk_count=operation.expected_chunk_count,
-                persisted_chunk_count=len(compatible),
-            )
         try:
-            version = self.repository.get_version(owner_id, document_version_id)
-            result = self.orchestrator.embed_chunks(
-                missing,
-                document_version=version.version_number,
+            if not missing:
+                self.repository.finish(
+                    owner_id,
+                    operation.id,
+                    "succeeded",
+                    len(compatible),
+                )
+                return self._operation_record(
+                    operation, "succeeded", len(compatible)
+                )
+            try:
+                version = self.repository.get_version(owner_id, document_version_id)
+                result = self.orchestrator.embed_chunks(
+                    missing,
+                    document_version=version.version_number,
+                )
+            except EmbeddingOperationError as exc:
+                # Keep vectors the provider already returned before the failure.
+                # A finalization failure must not hide the provider error.
+                self._persist_partial_embeddings(
+                    owner_id,
+                    document_version_id,
+                    exc.partial_embeddings,
+                )
+                raise
+            self.repository.persist_embeddings(
+                owner_id,
+                document_version_id,
+                result.embeddings,
             )
-        except (EmbeddingOperationError, EmbeddingInputError) as exc:
             current = self.repository.compatible_chunk_ids(
                 owner_id,
                 document_version_id,
                 self.orchestrator.model_id,
                 self.orchestrator.preprocessing_version,
             )
-            completed = len(current) == len(chunks)
-            self.repository.finish(
-                owner_id,
-                operation.id,
-                "succeeded" if completed else "failed",
-                len(current),
-                failure=(
-                    None
-                    if completed
-                    else "embedding input rejected"
-                    if isinstance(exc, EmbeddingInputError)
-                    else "embedding generation failed"
-                ),
+            total = len(current)
+            status: Literal["succeeded", "failed"] = (
+                "succeeded" if total == len(chunks) else "failed"
             )
-            if completed:
-                return EmbeddingOperationRecord(
-                    id=operation.id,
-                    document_version_id=operation.document_version_id,
-                    model_id=operation.model_id,
-                    preprocessing_version=operation.preprocessing_version,
-                    status="succeeded",
-                    expected_chunk_count=operation.expected_chunk_count,
-                    persisted_chunk_count=len(current),
+            self.repository.finish(owner_id, operation.id, status, total)
+            return self._operation_record(operation, status, total)
+        except Exception as exc:
+            current = self._compatible_count(owner_id, document_version_id)
+            if current is not None and current == len(chunks):
+                if self._finish_or_log(
+                    owner_id,
+                    document_version_id,
+                    operation.id,
+                    "succeeded",
+                    current,
+                ):
+                    return self._operation_record(operation, "succeeded", current)
+            else:
+                self._finish_or_log(
+                    owner_id,
+                    document_version_id,
+                    operation.id,
+                    "failed",
+                    current if current is not None else 0,
+                    failure=self._failure_status(exc),
                 )
             raise
-        self.repository.persist_embeddings(
-            owner_id,
-            document_version_id,
-            result.embeddings,
-        )
-        current = self.repository.compatible_chunk_ids(
-            owner_id,
-            document_version_id,
-            self.orchestrator.model_id,
-            self.orchestrator.preprocessing_version,
-        )
-        total = len(current)
-        status: Literal["succeeded", "failed"] = (
-            "succeeded" if total == len(chunks) else "failed"
-        )
-        self.repository.finish(owner_id, operation.id, status, total)
+
+    def _persist_partial_embeddings(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        embeddings: Sequence[EmbeddedChunk],
+    ) -> None:
+        if not embeddings:
+            return
+        try:
+            self.repository.persist_embeddings(
+                owner_id,
+                document_version_id,
+                embeddings,
+            )
+        except Exception as exc:
+            # The provider error that triggered partial persistence stays primary.
+            logger.error(
+                "Partial embedding persistence failed",
+                extra={
+                    "document_version_id": document_version_id,
+                    "model_id": self.orchestrator.model_id,
+                    "preprocessing_version": self.orchestrator.preprocessing_version,
+                    "embedding_count": len(embeddings),
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+    def _compatible_count(
+        self, owner_id: str, document_version_id: str
+    ) -> int | None:
+        try:
+            return len(
+                self.repository.compatible_chunk_ids(
+                    owner_id,
+                    document_version_id,
+                    self.orchestrator.model_id,
+                    self.orchestrator.preprocessing_version,
+                )
+            )
+        except Exception as exc:
+            logger.error(
+                "Embedding progress read failed during finalization",
+                extra={
+                    "document_version_id": document_version_id,
+                    "model_id": self.orchestrator.model_id,
+                    "preprocessing_version": self.orchestrator.preprocessing_version,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return None
+
+    def _finish_or_log(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        operation_id: str,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+        failure: str | None = None,
+    ) -> bool:
+        try:
+            self.repository.finish(
+                owner_id,
+                operation_id,
+                status,
+                persisted_chunk_count,
+                failure=failure,
+            )
+            return True
+        except Exception as exc:
+            logger.error(
+                "Embedding operation finalization failed",
+                extra={
+                    "document_version_id": document_version_id,
+                    "operation_id": operation_id,
+                    "status": status,
+                    "persisted_chunk_count": persisted_chunk_count,
+                    "failure_status": failure,
+                    "model_id": self.orchestrator.model_id,
+                    "preprocessing_version": self.orchestrator.preprocessing_version,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return False
+
+    @staticmethod
+    def _failure_status(exc: Exception) -> str:
+        if isinstance(exc, EmbeddingInputError):
+            return "embedding input rejected"
+        if isinstance(exc, EmbeddingOperationError):
+            return "embedding generation failed"
+        return "embedding persistence failed"
+
+    @staticmethod
+    def _operation_record(
+        operation: EmbeddingOperationRecord,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+    ) -> EmbeddingOperationRecord:
         return EmbeddingOperationRecord(
             id=operation.id,
             document_version_id=operation.document_version_id,
@@ -1327,7 +1445,7 @@ class EmbeddingPersistenceService:
             preprocessing_version=operation.preprocessing_version,
             status=status,
             expected_chunk_count=operation.expected_chunk_count,
-            persisted_chunk_count=total,
+            persisted_chunk_count=persisted_chunk_count,
         )
 
     def indexing_status(
@@ -1356,10 +1474,10 @@ class EmbeddingPersistenceService:
             retryable = True
         elif indexed:
             status = "partial"
-            retryable = operation.failure_status == "embedding generation failed"
+            retryable = operation.failure_status in _RETRYABLE_OPERATION_FAILURES
         else:
             status = "failed"
-            retryable = operation.failure_status == "embedding generation failed"
+            retryable = operation.failure_status in _RETRYABLE_OPERATION_FAILURES
         return IndexingStatus(
             status=status,
             expected_chunks=expected_chunk_count,

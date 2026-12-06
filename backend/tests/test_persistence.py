@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from inspect import unwrap
 import logging
+from threading import Event
 import traceback
-from typing import Literal
+from typing import ContextManager, Literal
 from uuid import uuid4
 
 import pytest
@@ -30,6 +33,7 @@ from app.persistence import (
     ChunkRecord,
     DocumentRecord,
     DocumentVersionRecord,
+    EmbeddingOperationInProgressError,
     EmbeddingOperationRecord,
     EmbeddingPersistenceService,
     InMemoryPersistenceRepository,
@@ -54,9 +58,156 @@ class FakeEmbeddingProvider:
         raise AssertionError("Each chunk is processed separately.")
 
 
+class BlockingEmbeddingProvider(FakeEmbeddingProvider):
+    def __init__(self, entered: Event, release: Event) -> None:
+        super().__init__([])
+        self.entered = entered
+        self.release = release
+
+    def embed(self, text: str) -> EmbeddingResult:
+        self.inputs.append(text)
+        if len(self.inputs) == 1:
+            self.entered.set()
+            if not self.release.wait(timeout=5):
+                raise AssertionError("The first embedding call was not released.")
+        return make_result(0.3)
+
+
+class FailingEmbeddingPersistenceRepository(InMemoryPersistenceRepository):
+    def persist_embeddings(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        embeddings: Sequence[EmbeddedChunk],
+    ) -> int:
+        raise RuntimeError("synthetic embedding persistence failure")
+
+
+class FailingFinalizationRepository(InMemoryPersistenceRepository):
+    def finish(
+        self,
+        owner_id: str,
+        operation_id: str,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+        failure: str | None = None,
+    ) -> None:
+        raise RuntimeError("synthetic finalization failure")
+
+
+class ToggleFinalizationRepository(InMemoryPersistenceRepository):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail_finalization = True
+
+    def finish(
+        self,
+        owner_id: str,
+        operation_id: str,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+        failure: str | None = None,
+    ) -> None:
+        if self.fail_finalization:
+            raise RuntimeError("synthetic finalization failure")
+        super().finish(
+            owner_id,
+            operation_id,
+            status,
+            persisted_chunk_count,
+            failure=failure,
+        )
+
+
+class UnavailableAfterStartRepository(InMemoryPersistenceRepository):
+    def __init__(self) -> None:
+        super().__init__()
+        self.unavailable = False
+
+    def start(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+        expected_chunk_count: int,
+    ) -> EmbeddingOperationRecord:
+        operation = super().start(
+            owner_id,
+            document_version_id,
+            model_id,
+            preprocessing_version,
+            expected_chunk_count,
+        )
+        self.unavailable = True
+        return operation
+
+    def compatible_chunk_ids(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> frozenset[str]:
+        if self.unavailable:
+            raise RuntimeError("synthetic database unavailable")
+        return super().compatible_chunk_ids(
+            owner_id,
+            document_version_id,
+            model_id,
+            preprocessing_version,
+        )
+
+    def persist_embeddings(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        embeddings: Sequence[EmbeddedChunk],
+    ) -> int:
+        if self.unavailable:
+            raise RuntimeError("synthetic database unavailable")
+        return super().persist_embeddings(
+            owner_id,
+            document_version_id,
+            embeddings,
+        )
+
+    def finish(
+        self,
+        owner_id: str,
+        operation_id: str,
+        status: Literal["succeeded", "failed"],
+        persisted_chunk_count: int,
+        failure: str | None = None,
+    ) -> None:
+        if self.unavailable:
+            raise RuntimeError("synthetic database unavailable")
+        super().finish(
+            owner_id,
+            operation_id,
+            status,
+            persisted_chunk_count,
+            failure=failure,
+        )
+
+
 class PostgreSQLRepositoryContractDouble:
     def __init__(self) -> None:
         self._storage = InMemoryPersistenceRepository()
+
+    def indexing_lock(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> ContextManager[bool]:
+        return self._storage.indexing_lock(
+            owner_id,
+            document_version_id,
+            model_id,
+            preprocessing_version,
+        )
 
     def ensure_document(
         self,
@@ -187,8 +338,10 @@ def make_result(value: float = 0.25) -> EmbeddingResult:
 
 def make_service(
     provider: FakeEmbeddingProvider,
+    repository: InMemoryPersistenceRepository | None = None,
 ) -> tuple[EmbeddingPersistenceService, InMemoryPersistenceRepository]:
-    repository = InMemoryPersistenceRepository()
+    if repository is None:
+        repository = InMemoryPersistenceRepository()
     orchestrator = EmbeddingOrchestrationService(
         provider,
         model_id="test-embedding-model",
@@ -438,6 +591,371 @@ def test_provider_failure_records_failed_operation() -> None:
     assert status.status == "failed"
     assert status.indexed_chunks == 0
     assert status.retryable is True
+
+
+def test_partial_embedding_results_are_persisted_and_reused_on_retry() -> None:
+    provider = FakeEmbeddingProvider(
+        [
+            make_result(0.1),
+            EmbeddingProviderError("Bedrock embedding request timed out."),
+            make_result(0.2),
+        ]
+    )
+    service, repository = make_service(provider)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(EmbeddingOperationError, match="timed out"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    operation = next(iter(repository.operations.values()))
+    compatible = repository.compatible_chunk_ids(
+        "owner-1",
+        version_id,
+        "test-embedding-model",
+        "raw_chunk_text_v1",
+    )
+    status = service.indexing_status("owner-1", version_id, len(chunks))
+
+    assert operation.status == "failed"
+    assert operation.persisted_chunk_count == 1
+    assert compatible == {f"{version_id}:{chunks[0].id}"}
+    assert status.status == "partial"
+    assert status.indexed_chunks == 1
+    assert status.retryable is True
+
+    retried = service.process_embeddings("owner-1", version_id, chunks)
+
+    assert retried.status == "succeeded"
+    assert provider.inputs == ["chunk 1", "chunk 2", "chunk 2"]
+    assert len(repository.embeddings) == 2
+
+
+def test_embeddings_for_a_different_model_are_not_reused() -> None:
+    repository = InMemoryPersistenceRepository()
+    version_id, chunks = persist_document(repository)
+    repository.persist_embeddings(
+        "owner-1",
+        version_id,
+        [
+            EmbeddedChunk(
+                document_id="doc-1",
+                document_version=1,
+                chunk_id=chunks[0].id,
+                chunk_index=0,
+                embedding=(0.9,) * 1024,
+                model_id="different-embedding-model",
+                dimensions=1024,
+                chunking_config=ChunkingConfig(),
+                preprocessing_version="raw_chunk_text_v1",
+                input_tokens=3,
+                generated_at=datetime.now(UTC),
+            )
+        ],
+    )
+    provider = FakeEmbeddingProvider([make_result(0.1), make_result(0.2)])
+    service, _ = make_service(provider, repository)
+
+    operation = service.process_embeddings("owner-1", version_id, chunks)
+
+    assert operation.status == "succeeded"
+    assert provider.inputs == ["chunk 1", "chunk 2"]
+
+
+def test_embedding_persistence_failure_finalizes_operation_as_failed() -> None:
+    repository = FailingEmbeddingPersistenceRepository()
+    provider = FakeEmbeddingProvider([make_result(0.1), make_result(0.2)])
+    service, _ = make_service(provider, repository)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(RuntimeError, match="synthetic embedding persistence failure"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    operation = next(iter(repository.operations.values()))
+    status = service.indexing_status("owner-1", version_id, len(chunks))
+
+    assert operation.status == "failed"
+    assert operation.persisted_chunk_count == 0
+    assert operation.failure_status == "embedding persistence failed"
+    assert status.status == "failed"
+    assert status.retryable is True
+
+
+def test_finalization_failure_preserves_original_provider_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repository = FailingFinalizationRepository()
+    provider = FakeEmbeddingProvider(
+        [EmbeddingProviderError("synthetic provider failure")]
+    )
+    service, _ = make_service(provider, repository)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(EmbeddingOperationError, match="synthetic provider failure"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    operation = next(iter(repository.operations.values()))
+    assert operation.status == "running"
+    assert "Embedding operation finalization failed" in caplog.text
+
+
+def test_database_unavailable_during_finalization_preserves_provider_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repository = UnavailableAfterStartRepository()
+    provider = FakeEmbeddingProvider(
+        [make_result(0.1), EmbeddingProviderError("synthetic provider failure")]
+    )
+    service, _ = make_service(provider, repository)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(EmbeddingOperationError, match="synthetic provider failure"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    operation = next(iter(repository.operations.values()))
+    assert operation.status == "running"
+    assert "Partial embedding persistence failed" in caplog.text
+    assert "Embedding progress read failed during finalization" in caplog.text
+    assert "Embedding operation finalization failed" in caplog.text
+
+    partial = next(
+        record
+        for record in caplog.records
+        if record.message == "Partial embedding persistence failed"
+    )
+    assert partial.document_version_id == version_id
+    assert partial.embedding_count == 1
+    progress = next(
+        record
+        for record in caplog.records
+        if record.message == "Embedding progress read failed during finalization"
+    )
+    assert progress.document_version_id == version_id
+    finalization = next(
+        record
+        for record in caplog.records
+        if record.message == "Embedding operation finalization failed"
+    )
+    assert finalization.document_version_id == version_id
+    assert finalization.operation_id == operation.id
+    assert finalization.status == "failed"
+    assert finalization.persisted_chunk_count == 0
+    assert finalization.failure_status == "embedding generation failed"
+    assert finalization.model_id == "test-embedding-model"
+    assert finalization.preprocessing_version == "raw_chunk_text_v1"
+
+
+def test_finalization_failure_after_persisted_vectors_recovers_without_reembedding() -> None:
+    repository = ToggleFinalizationRepository()
+    provider = FakeEmbeddingProvider([make_result(0.1), make_result(0.2)])
+    service, _ = make_service(provider, repository)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(RuntimeError, match="synthetic finalization failure"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    assert provider.inputs == ["chunk 1", "chunk 2"]
+    assert len(repository.embeddings) == 2
+    stale = next(iter(repository.operations.values()))
+    assert stale.status == "running"
+    status = service.indexing_status("owner-1", version_id, len(chunks))
+    assert status.status == "indexed"
+    assert status.retryable is False
+
+    repository.fail_finalization = False
+    recovered = service.process_embeddings("owner-1", version_id, chunks)
+
+    assert recovered.status == "succeeded"
+    assert recovered.persisted_chunk_count == 2
+    assert provider.inputs == ["chunk 1", "chunk 2"]
+    assert len(repository.embeddings) == 2
+    operations = list(repository.operations.values())
+    assert len(operations) == 2
+    interrupted = next(
+        operation for operation in operations if operation.status == "failed"
+    )
+    assert interrupted.failure_status == "embedding operation interrupted"
+    assert service.indexing_status("owner-1", version_id, len(chunks)).status == (
+        "indexed"
+    )
+
+
+def test_stale_running_recovery_is_scoped_to_model_and_preprocessing() -> None:
+    repository = InMemoryPersistenceRepository()
+    version_id, _ = persist_document(repository)
+
+    first = repository.start("owner-1", version_id, "model-a", "pre-v1", 2)
+    other = repository.start("owner-1", version_id, "model-b", "pre-v1", 2)
+
+    assert repository.operations[first.id].status == "running"
+    assert repository.operations[other.id].status == "running"
+
+    replacement = repository.start("owner-1", version_id, "model-a", "pre-v1", 2)
+
+    assert repository.operations[first.id].status == "failed"
+    assert (
+        repository.operations[first.id].failure_status
+        == "embedding operation interrupted"
+    )
+    assert repository.operations[other.id].status == "running"
+    assert repository.operations[replacement.id].status == "running"
+
+
+def test_successful_operation_is_finalized_with_persisted_chunk_count() -> None:
+    provider = FakeEmbeddingProvider([make_result(0.1), make_result(0.2)])
+    service, repository = make_service(provider)
+    version_id, chunks = persist_document(repository)
+
+    operation = service.process_embeddings("owner-1", version_id, chunks)
+
+    stored = repository.latest_operation(
+        "owner-1",
+        version_id,
+        "test-embedding-model",
+        "raw_chunk_text_v1",
+    )
+    assert operation.status == "succeeded"
+    assert operation.persisted_chunk_count == 2
+    assert stored == operation
+
+
+def test_retry_after_failed_operation_reuses_lock_and_succeeds() -> None:
+    provider = FakeEmbeddingProvider(
+        [
+            EmbeddingProviderError("synthetic provider failure"),
+            make_result(0.1),
+            make_result(0.2),
+        ]
+    )
+    service, repository = make_service(provider)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(EmbeddingOperationError, match="synthetic provider failure"):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    retried = service.process_embeddings("owner-1", version_id, chunks)
+
+    assert retried.status == "succeeded"
+    assert provider.inputs == ["chunk 1", "chunk 1", "chunk 2"]
+    assert len(repository.embeddings) == 2
+    stored = repository.latest_operation(
+        "owner-1",
+        version_id,
+        "test-embedding-model",
+        "raw_chunk_text_v1",
+    )
+    assert stored is not None
+    assert stored.status == "succeeded"
+    assert stored.persisted_chunk_count == 2
+
+
+def test_concurrent_indexing_for_the_same_scope_calls_provider_once() -> None:
+    entered = Event()
+    release = Event()
+    provider = BlockingEmbeddingProvider(entered, release)
+    service, repository = make_service(provider)
+    version_id, chunks = persist_document(repository)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            service.process_embeddings, "owner-1", version_id, chunks
+        )
+        assert entered.wait(timeout=5)
+        with pytest.raises(EmbeddingOperationInProgressError):
+            service.process_embeddings("owner-1", version_id, chunks)
+        assert provider.inputs == ["chunk 1"]
+        release.set()
+        operation = future.result(timeout=5)
+
+    assert operation.status == "succeeded"
+    assert provider.inputs == ["chunk 1", "chunk 2"]
+    assert len(repository.embeddings) == 2
+
+
+def test_concurrent_indexing_of_a_different_version_is_not_blocked() -> None:
+    repository = InMemoryPersistenceRepository()
+    entered = Event()
+    release = Event()
+    blocking_provider = BlockingEmbeddingProvider(entered, release)
+    first_service, _ = make_service(blocking_provider, repository)
+    other_provider = FakeEmbeddingProvider([make_result(0.4), make_result(0.5)])
+    other_service, _ = make_service(other_provider, repository)
+    first_version_id, chunks = persist_document(repository)
+    second_version, created = repository.ensure_version(
+        "owner-1",
+        "doc-1",
+        content_fingerprint(b"different resume"),
+    )
+    repository.upsert_chunks("owner-1", second_version.id, chunks)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            first_service.process_embeddings,
+            "owner-1",
+            first_version_id,
+            chunks,
+        )
+        assert entered.wait(timeout=5)
+        second_operation = other_service.process_embeddings(
+            "owner-1", second_version.id, chunks
+        )
+        release.set()
+        first_operation = future.result(timeout=5)
+
+    assert created is True
+    assert second_operation.status == "succeeded"
+    assert first_operation.status == "succeeded"
+    assert other_provider.inputs == ["chunk 1", "chunk 2"]
+
+
+def test_indexing_lock_allows_a_different_owner_scope() -> None:
+    repository = InMemoryPersistenceRepository()
+    version_id, _ = persist_document(repository)
+
+    with repository.indexing_lock(
+        "owner-1", version_id, "model-a", "raw_chunk_text_v1"
+    ) as first:
+        with repository.indexing_lock(
+            "owner-2", version_id, "model-a", "raw_chunk_text_v1"
+        ) as different_owner:
+            assert first is True
+            assert different_owner is True
+
+
+def test_indexing_lock_allows_a_different_model_or_preprocessing_scope() -> None:
+    repository = InMemoryPersistenceRepository()
+    version_id, _ = persist_document(repository)
+
+    with repository.indexing_lock(
+        "owner-1", version_id, "model-a", "raw_chunk_text_v1"
+    ) as first:
+        with repository.indexing_lock(
+            "owner-1", version_id, "model-b", "raw_chunk_text_v1"
+        ) as different_model:
+            with repository.indexing_lock(
+                "owner-1", version_id, "model-a", "different-preprocessing"
+            ) as different_preprocessing:
+                assert first is True
+                assert different_model is True
+                assert different_preprocessing is True
+
+
+def test_failed_indexing_attempt_releases_coordination() -> None:
+    provider = FakeEmbeddingProvider(
+        [EmbeddingProviderError("synthetic provider failure")]
+    )
+    service, repository = make_service(provider)
+    version_id, chunks = persist_document(repository)
+
+    with pytest.raises(EmbeddingOperationError):
+        service.process_embeddings("owner-1", version_id, chunks)
+
+    with repository.indexing_lock(
+        "owner-1",
+        version_id,
+        "test-embedding-model",
+        "raw_chunk_text_v1",
+    ) as acquired:
+        assert acquired is True
 
 
 def test_1024_dimensions_are_required_for_persistence() -> None:

@@ -20,6 +20,7 @@ from app.providers import BedrockProvider, GenerationResult, MockProvider, Provi
 from app.catalog import InMemoryDocumentCatalog
 from app.embedding_service import EmbeddingOperationError
 from app.models import IndexingStatus
+from app.persistence import EmbeddingOperationInProgressError
 from app.retrieval import (
     INSUFFICIENT_EVIDENCE_ANSWER,
     UNCERTAIN_RELEVANCE_ANSWER,
@@ -1779,3 +1780,39 @@ def test_upload_indexes_chunks_and_survives_embedding_failure(
         headers={"X-Development-User": "another-owner"},
     ).status_code == 404
     assert len(calls) == 2
+
+
+def test_retry_returns_conflict_when_indexing_is_already_running(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Indexer:
+        def process_embeddings(
+            self, owner_id: str, version_id: str, chunks: list
+        ) -> None:
+            raise EmbeddingOperationInProgressError(
+                "An equivalent embedding operation is already running."
+            )
+
+        def indexing_status(
+            self, owner_id: str, version_id: str, expected_chunk_count: int
+        ) -> IndexingStatus:
+            return IndexingStatus(
+                status="pending",
+                expected_chunks=expected_chunk_count,
+                indexed_chunks=0,
+                retryable=True,
+            )
+
+    overrides = api.app.dependency_overrides.copy()
+    overrides[api.get_indexer] = lambda: Indexer()
+    monkeypatch.setattr(api.app, "dependency_overrides", overrides)
+
+    document = upload(client, "/api/documents/resume", "owner", "Python developer")
+    retry = client.post(
+        f"/api/documents/{document['id']}/indexing/retry",
+        headers={"X-Development-User": "owner"},
+    )
+
+    assert document["indexing"]["status"] == "pending"
+    assert retry.status_code == 409
+    assert retry.json() == {"detail": "Document indexing is already in progress."}

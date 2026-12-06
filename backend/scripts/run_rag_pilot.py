@@ -11,6 +11,8 @@ Every provider request, including failures, counts against a hard ceiling.
 """
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import re
 import sys
@@ -117,10 +119,12 @@ class RequestLedger:
         return len(self.entries) >= self.limit
 
 
-def install_ledger(ledger: RequestLedger) -> None:
-    generate = BedrockProvider.generate
-    embed = TitanTextEmbeddingsV2Provider.embed
-
+def install_ledger(
+    ledger: RequestLedger,
+    *,
+    generate: Callable[..., GenerationResult],
+    embed: Callable[..., EmbeddingResult],
+) -> None:
     def counted_generate(self: BedrockProvider, system: str, user: str) -> GenerationResult:
         result: GenerationResult = ledger.call(
             "generation", self.model_id, lambda: generate(self, system, user)
@@ -135,6 +139,29 @@ def install_ledger(ledger: RequestLedger) -> None:
 
     setattr(BedrockProvider, "generate", counted_generate)
     setattr(TitanTextEmbeddingsV2Provider, "embed", counted_embed)
+
+
+@contextmanager
+def pilot_environment(
+    ledger: RequestLedger,
+    settings: Settings,
+    provider: BedrockProvider,
+) -> Iterator[None]:
+    """Temporarily replace shared pilot state and restore it on every exit."""
+    original_settings = api.settings
+    original_provider = api.provider
+    original_generate = BedrockProvider.generate
+    original_embed = TitanTextEmbeddingsV2Provider.embed
+    try:
+        api.settings = settings
+        api.provider = provider
+        install_ledger(ledger, generate=original_generate, embed=original_embed)
+        yield
+    finally:
+        setattr(BedrockProvider, "generate", original_generate)
+        setattr(TitanTextEmbeddingsV2Provider, "embed", original_embed)
+        api.provider = original_provider
+        api.settings = original_settings
 
 
 def planned_embedding_requests(settings: Settings) -> int:
@@ -215,58 +242,59 @@ def build_settings() -> Settings:
 def run(ledger: RequestLedger, settings: Settings) -> dict[str, Any]:
     owner = f"rag-pilot-{uuid4()}"
     headers = {"X-Development-User": owner}
-    api.settings = settings
-    api.provider = BedrockProvider(settings)
-    install_ledger(ledger)
-    engine = create_database_engine(settings.database_url)
-    application = api.create_app()
-
-    async def loopback(scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "http":
-            scope = {**scope, "client": ("127.0.0.1", 50000)}
-        await application(scope, receive, send)
-
+    provider = BedrockProvider(settings)
     results: dict[str, Any] = {"questions": {}}
-    try:
-        with TestClient(loopback) as client:
-            ledger.purpose = "upload_and_embed"
-            resume = client.post("/api/documents/resume", headers=headers, files={"file": ("resume.txt", RESUME)}).json()
-            job = client.post("/api/documents/jobs", headers=headers, files={"file": ("job.txt", JOB)}).json()
-            ledger.purpose = "structured_analysis"
-            analysis = client.post(f"/api/analysis/{job['id']}", headers=headers, params={"resume_id": resume["id"]})
-            results["analysis_status"] = analysis.status_code
-            if analysis.status_code == 200 and not ledger.exhausted:
-                for name, question in QUESTIONS:
-                    if len(ledger.entries) + 2 > ledger.limit:
-                        results["questions"][name] = {"skipped": "request ceiling"}
-                        break
-                    ledger.purpose = name
-                    chat = client.post(
-                        "/api/chat",
-                        headers=headers,
-                        json={"question": question, "resume_id": resume["id"], "job_id": job["id"], "analysis": analysis.json()},
-                    )
-                    body = chat.json() if chat.status_code == 200 else {}
-                    results["questions"][name] = {
-                        "status": chat.status_code,
-                        "answer": body.get("answer"),
-                        "evidence_chunk_ids": [item["chunk_id"] for item in body.get("evidence", [])],
-                        "cited_chunk_ids": body.get("cited_chunk_ids", []),
-                        "evidence_text": [item["quote"] for item in body.get("evidence", [])],
-                        "retrieval": body.get("retrieval"),
-                    }
-        with engine.connect() as connection:
-            results["stored_embeddings"] = connection.execute(
-                text(
-                    "SELECT count(*) FROM embeddings e JOIN document_versions dv ON dv.id = e.document_version_id "
-                    "JOIN documents d ON d.id = dv.document_id WHERE d.owner_id = :owner"
-                ),
-                {"owner": owner},
-            ).scalar_one()
-    finally:
-        with engine.begin() as connection:
-            connection.execute(text("DELETE FROM documents WHERE owner_id = :owner"), {"owner": owner})
-        engine.dispose()
+    with pilot_environment(ledger, settings, provider):
+        engine = create_database_engine(settings.database_url)
+        try:
+            application = api.create_app()
+
+            async def loopback(scope: Any, receive: Any, send: Any) -> None:
+                if scope["type"] == "http":
+                    scope = {**scope, "client": ("127.0.0.1", 50000)}
+                await application(scope, receive, send)
+
+            with TestClient(loopback) as client:
+                ledger.purpose = "upload_and_embed"
+                resume = client.post("/api/documents/resume", headers=headers, files={"file": ("resume.txt", RESUME)}).json()
+                job = client.post("/api/documents/jobs", headers=headers, files={"file": ("job.txt", JOB)}).json()
+                ledger.purpose = "structured_analysis"
+                analysis = client.post(f"/api/analysis/{job['id']}", headers=headers, params={"resume_id": resume["id"]})
+                results["analysis_status"] = analysis.status_code
+                if analysis.status_code == 200 and not ledger.exhausted:
+                    for name, question in QUESTIONS:
+                        if len(ledger.entries) + 2 > ledger.limit:
+                            results["questions"][name] = {"skipped": "request ceiling"}
+                            break
+                        ledger.purpose = name
+                        chat = client.post(
+                            "/api/chat",
+                            headers=headers,
+                            json={"question": question, "resume_id": resume["id"], "job_id": job["id"], "analysis": analysis.json()},
+                        )
+                        body = chat.json() if chat.status_code == 200 else {}
+                        results["questions"][name] = {
+                            "status": chat.status_code,
+                            "answer": body.get("answer"),
+                            "evidence_chunk_ids": [item["chunk_id"] for item in body.get("evidence", [])],
+                            "cited_chunk_ids": body.get("cited_chunk_ids", []),
+                            "evidence_text": [item["quote"] for item in body.get("evidence", [])],
+                            "retrieval": body.get("retrieval"),
+                        }
+            with engine.connect() as connection:
+                results["stored_embeddings"] = connection.execute(
+                    text(
+                        "SELECT count(*) FROM embeddings e JOIN document_versions dv ON dv.id = e.document_version_id "
+                        "JOIN documents d ON d.id = dv.document_id WHERE d.owner_id = :owner"
+                    ),
+                    {"owner": owner},
+                ).scalar_one()
+        finally:
+            try:
+                with engine.begin() as connection:
+                    connection.execute(text("DELETE FROM documents WHERE owner_id = :owner"), {"owner": owner})
+            finally:
+                engine.dispose()
     return results
 
 

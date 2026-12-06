@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -27,6 +27,7 @@ from app.embeddings import EmbeddingProviderError, EmbeddingResult
 from app.ingestion import ChunkingConfig
 from app.models import Chunk, DocumentType
 from app.persistence import (
+    EmbeddingOperationInProgressError,
     EmbeddingPersistenceService,
     DocumentVersionRecord,
     PostgreSQLPersistenceRepository,
@@ -55,6 +56,50 @@ class FakeEmbeddingProvider:
 
     def embed_many(self, texts: Sequence[str]) -> tuple[EmbeddingResult, ...]:
         raise AssertionError("The orchestration service embeds chunks individually.")
+
+
+class BlockingEmbeddingProvider(FakeEmbeddingProvider):
+    def __init__(
+        self,
+        result: EmbeddingResult,
+        entered: Event,
+        release: Event,
+    ) -> None:
+        super().__init__(result)
+        self.entered = entered
+        self.release = release
+        self.calls = 0
+
+    def embed(self, text: str) -> EmbeddingResult:
+        self.calls += 1
+        self.entered.set()
+        if not self.release.wait(timeout=10):
+            raise AssertionError("The first embedding call was not released.")
+        return super().embed(text)
+
+
+class SequenceEmbeddingProvider(FakeEmbeddingProvider):
+    def __init__(self, results: Sequence[EmbeddingResult | Exception]) -> None:
+        super().__init__(results[0])
+        self._results = list(results)
+        self.calls = 0
+
+    def embed(self, text: str) -> EmbeddingResult:
+        result = self._results[self.calls]
+        self.calls += 1
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+class FailingEmbeddingPersistenceRepository(PostgreSQLPersistenceRepository):
+    def persist_embeddings(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        embeddings: Sequence[EmbeddedChunk],
+    ) -> int:
+        raise RuntimeError("synthetic embedding persistence failure")
 
 
 @pytest.fixture
@@ -612,6 +657,250 @@ def test_embedding_operation_records_provider_failure(
         0,
         "embedding generation failed",
     )
+
+
+def test_postgres_partial_embeddings_are_persisted_before_failure(
+    postgres_engine: Engine,
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    chunks = make_chunks(owner_id, document_id, sequences=(1, 2))
+    success = EmbeddingResult(
+        embedding=(0.25,) * 1024,
+        input_tokens=3,
+        model_id="synthetic-embedding-model",
+        dimensions=1024,
+        latency_ms=1,
+    )
+    provider = SequenceEmbeddingProvider(
+        [success, EmbeddingProviderError("synthetic provider failure")]
+    )
+    service = make_persistence_service(provider, postgres_repository)
+    version, _, _ = service.persist_document(
+        owner_id,
+        document_id,
+        "synthetic-resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+        b"synthetic resume content",
+        chunks,
+    )
+
+    with pytest.raises(EmbeddingOperationError):
+        service.process_embeddings(owner_id, version.id, chunks)
+
+    compatible = postgres_repository.compatible_chunk_ids(
+        owner_id,
+        version.id,
+        service.orchestrator.model_id,
+        service.orchestrator.preprocessing_version,
+    )
+    with postgres_engine.connect() as connection:
+        status, persisted, failure = connection.execute(
+            text(
+                """
+                SELECT status, persisted_chunk_count, failure_status
+                FROM embedding_operations
+                WHERE document_version_id = :version_id
+                """
+            ),
+            {"version_id": version.id},
+        ).one()
+
+    assert compatible == {f"{version.id}:{chunks[0].id}"}
+    assert (status, persisted, failure) == (
+        "failed",
+        1,
+        "embedding generation failed",
+    )
+
+
+def test_postgres_operation_is_finalized_when_persistence_fails(
+    postgres_engine: Engine,
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    chunks = make_chunks(owner_id, document_id)
+    repository = FailingEmbeddingPersistenceRepository(postgres_repository.engine)
+    provider = FakeEmbeddingProvider(
+        EmbeddingResult(
+            embedding=(0.25,) * 1024,
+            input_tokens=3,
+            model_id="synthetic-embedding-model",
+            dimensions=1024,
+            latency_ms=1,
+        )
+    )
+    service = make_persistence_service(provider, repository)
+    version, _, _ = service.persist_document(
+        owner_id,
+        document_id,
+        "synthetic-resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+        b"synthetic resume content",
+        chunks,
+    )
+
+    with pytest.raises(RuntimeError, match="synthetic embedding persistence failure"):
+        service.process_embeddings(owner_id, version.id, chunks)
+
+    with postgres_engine.connect() as connection:
+        status, persisted, failure = connection.execute(
+            text(
+                """
+                SELECT status, persisted_chunk_count, failure_status
+                FROM embedding_operations
+                WHERE document_version_id = :version_id
+                """
+            ),
+            {"version_id": version.id},
+        ).one()
+
+    assert (status, persisted, failure) == (
+        "failed",
+        0,
+        "embedding persistence failed",
+    )
+
+
+def test_postgres_stale_recovery_is_scoped_to_the_started_scope(
+    postgres_engine: Engine,
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    version = create_document_version(postgres_repository, owner_id, document_id)
+    first = postgres_repository.start(owner_id, version.id, "model-a", "pre-v1", 1)
+    other = postgres_repository.start(owner_id, version.id, "model-b", "pre-v1", 1)
+    replacement = postgres_repository.start(
+        owner_id, version.id, "model-a", "pre-v1", 1
+    )
+
+    with postgres_engine.connect() as connection:
+        rows = {
+            row["id"]: (row["status"], row["failure_status"])
+            for row in connection.execute(
+                text(
+                    """
+                    SELECT id, status, failure_status
+                    FROM embedding_operations
+                    WHERE document_version_id = :version_id
+                    """
+                ),
+                {"version_id": version.id},
+            )
+            .mappings()
+            .all()
+        }
+
+    assert rows[first.id] == ("failed", "embedding operation interrupted")
+    assert rows[other.id] == ("running", None)
+    assert rows[replacement.id] == ("running", None)
+
+
+def test_postgres_indexing_lock_rejects_concurrent_same_scope(
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    chunks = make_chunks(owner_id, document_id)
+    result = EmbeddingResult(
+        embedding=(0.25,) * 1024,
+        input_tokens=3,
+        model_id="synthetic-embedding-model",
+        dimensions=1024,
+        latency_ms=1,
+    )
+    entered = Event()
+    release = Event()
+    provider = BlockingEmbeddingProvider(result, entered, release)
+    service = make_persistence_service(provider, postgres_repository)
+    version, _, _ = service.persist_document(
+        owner_id,
+        document_id,
+        "synthetic-resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+        b"synthetic resume content",
+        chunks,
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            service.process_embeddings, owner_id, version.id, chunks
+        )
+        assert entered.wait(timeout=10)
+        with pytest.raises(EmbeddingOperationInProgressError):
+            service.process_embeddings(owner_id, version.id, chunks)
+        assert provider.calls == 1
+        release.set()
+        operation = future.result(timeout=10)
+
+    assert operation.status == "succeeded"
+    assert provider.calls == 1
+
+
+def test_postgres_indexing_lock_allows_a_different_scope(
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    version = create_document_version(postgres_repository, owner_id, document_id)
+
+    with postgres_repository.indexing_lock(
+        owner_id, version.id, "model-a", "raw_chunk_text_v1"
+    ) as first:
+        with postgres_repository.indexing_lock(
+            owner_id, version.id, "model-b", "raw_chunk_text_v1"
+        ) as different_model:
+            assert first is True
+            assert different_model is True
+        with postgres_repository.indexing_lock(
+            owner_id, version.id, "model-a", "different-preprocessing"
+        ) as different_preprocessing:
+            assert different_preprocessing is True
+
+    with postgres_repository.indexing_lock(
+        owner_id, version.id, "model-a", "raw_chunk_text_v1"
+    ) as reacquired:
+        assert reacquired is True
+
+
+def test_postgres_indexing_lock_releases_after_body_exception(
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    version = create_document_version(postgres_repository, owner_id, document_id)
+
+    with pytest.raises(RuntimeError, match="synthetic lock body failure"):
+        with postgres_repository.indexing_lock(
+            owner_id, version.id, "model-a", "raw_chunk_text_v1"
+        ) as acquired:
+            assert acquired is True
+            raise RuntimeError("synthetic lock body failure")
+
+    with postgres_repository.indexing_lock(
+        owner_id, version.id, "model-a", "raw_chunk_text_v1"
+    ) as reacquired:
+        assert reacquired is True
+
+
+def test_postgres_indexing_lock_reacquires_across_pool_connections(
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    version = create_document_version(postgres_repository, owner_id, document_id)
+
+    for _ in range(10):
+        with postgres_repository.indexing_lock(
+            owner_id, version.id, "model-a", "raw_chunk_text_v1"
+        ) as acquired:
+            assert acquired is True
 
 
 def test_repository_rejects_access_by_another_owner(

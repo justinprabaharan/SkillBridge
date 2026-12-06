@@ -57,6 +57,7 @@ from .providers import (
     build_provider,
 )
 from .persistence import (
+    EmbeddingOperationInProgressError,
     EmbeddingPersistenceService,
     PostgreSQLPersistenceRepository,
     content_fingerprint,
@@ -401,6 +402,11 @@ def _index_document(
         )
     try:
         indexer.process_embeddings(document.owner_id, version_id, document.chunks)
+    except EmbeddingOperationInProgressError:
+        logger.info(
+            "Document embedding is already running; the upload is not blocked.",
+            extra={"document_id": document.id},
+        )
     except (EmbeddingOperationError, EmbeddingInputError):
         logger.error(
             "Document embedding failed; vector retrieval is degraded for the document.",
@@ -532,6 +538,11 @@ def retry_document_indexing(
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
         indexer.process_embeddings(owner_id, version_id, document.chunks)
+    except EmbeddingOperationInProgressError:
+        raise HTTPException(
+            status_code=409,
+            detail="Document indexing is already in progress.",
+        ) from None
     except (EmbeddingOperationError, EmbeddingInputError):
         logger.error(
             "Document embedding retry failed.",

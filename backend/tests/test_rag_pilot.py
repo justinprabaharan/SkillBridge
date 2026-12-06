@@ -1,9 +1,17 @@
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from app.providers import GenerationResult
-from scripts.run_rag_pilot import RequestLedger, estimate_cost, summarize
+import app.main as api
+from app.embeddings import EmbeddingResult, TitanTextEmbeddingsV2Provider
+from app.providers import BedrockProvider, GenerationResult
+from scripts.run_rag_pilot import (
+    RequestLedger,
+    estimate_cost,
+    pilot_environment,
+    summarize,
+)
 
 
 def test_pilot_cost_uses_observed_usage_and_marks_missing_usage() -> None:
@@ -75,3 +83,159 @@ def test_pilot_requires_chat_citations_to_match_retrieved_chunks() -> None:
     results["questions"]["source_attribution"]["cited_chunk_ids"] = ["forged-chunk"]
     report = summarize(ledger, results)
     assert report["checks"]["source_attribution_resume_fastapi_chunk"] is False
+
+
+def install_fake_provider_methods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Any, Any, list[str], list[tuple[str, str]]]:
+    generation_calls: list[tuple[str, str]] = []
+    embedding_calls: list[str] = []
+
+    def fake_generate(
+        self: BedrockProvider, system_prompt: str, user_prompt: str
+    ) -> GenerationResult:
+        generation_calls.append((system_prompt, user_prompt))
+        return GenerationResult(
+            "answer", input_tokens=1, output_tokens=1, latency_ms=1
+        )
+
+    def fake_embed(
+        self: TitanTextEmbeddingsV2Provider, text: str
+    ) -> EmbeddingResult:
+        embedding_calls.append(text)
+        return EmbeddingResult(
+            embedding=(0.0,) * 1024,
+            input_tokens=1,
+            model_id="fake-embedding-model",
+            dimensions=1024,
+            latency_ms=1,
+        )
+
+    monkeypatch.setattr(BedrockProvider, "generate", fake_generate)
+    monkeypatch.setattr(TitanTextEmbeddingsV2Provider, "embed", fake_embed)
+    return fake_generate, fake_embed, embedding_calls, generation_calls
+
+
+def call_fake_providers() -> None:
+    BedrockProvider.generate(SimpleNamespace(model_id="generation-model"), "system", "user")
+    TitanTextEmbeddingsV2Provider.embed(
+        SimpleNamespace(model_id="embedding-model"), "chunk text"
+    )
+
+
+def test_pilot_environment_restores_state_after_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_settings = api.settings
+    original_provider = api.provider
+    fake_generate, fake_embed, embedding_calls, generation_calls = (
+        install_fake_provider_methods(monkeypatch)
+    )
+    ledger = RequestLedger(5)
+    pilot_settings = object()
+    pilot_provider = object()
+
+    with pilot_environment(ledger, pilot_settings, pilot_provider):  # type: ignore[arg-type]
+        assert api.settings is pilot_settings
+        assert api.provider is pilot_provider
+        call_fake_providers()
+        assert len(ledger.entries) == 2
+
+    assert api.settings is original_settings
+    assert api.provider is original_provider
+    assert BedrockProvider.generate is fake_generate
+    assert TitanTextEmbeddingsV2Provider.embed is fake_embed
+    assert embedding_calls == ["chunk text"]
+    assert generation_calls == [("system", "user")]
+
+
+def test_pilot_environment_restores_state_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_settings = api.settings
+    original_provider = api.provider
+    fake_generate, fake_embed, _, _ = install_fake_provider_methods(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="synthetic pilot failure"):
+        with pilot_environment(
+            RequestLedger(5),
+            object(),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+        ):
+            raise RuntimeError("synthetic pilot failure")
+
+    assert api.settings is original_settings
+    assert api.provider is original_provider
+    assert BedrockProvider.generate is fake_generate
+    assert TitanTextEmbeddingsV2Provider.embed is fake_embed
+
+
+def test_pilot_environment_restores_state_after_setup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_settings = api.settings
+    original_provider = api.provider
+    fake_generate, fake_embed, _, _ = install_fake_provider_methods(monkeypatch)
+
+    def partial_generate(
+        self: BedrockProvider, system_prompt: str, user_prompt: str
+    ) -> GenerationResult:
+        return GenerationResult(
+            "partial", input_tokens=1, output_tokens=1, latency_ms=1
+        )
+
+    def broken_install(
+        ledger: RequestLedger,
+        *,
+        generate: Any,
+        embed: Any,
+    ) -> None:
+        setattr(BedrockProvider, "generate", partial_generate)
+        raise RuntimeError("synthetic setup failure")
+
+    monkeypatch.setattr("scripts.run_rag_pilot.install_ledger", broken_install)
+
+    with pytest.raises(RuntimeError, match="synthetic setup failure"):
+        with pilot_environment(
+            RequestLedger(5),
+            object(),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+        ):
+            pass
+
+    assert api.settings is original_settings
+    assert api.provider is original_provider
+    assert BedrockProvider.generate is fake_generate
+    assert TitanTextEmbeddingsV2Provider.embed is fake_embed
+
+
+def test_consecutive_pilot_runs_do_not_stack_ledger_wrappers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_generate, _, _, _ = install_fake_provider_methods(monkeypatch)
+    first_ledger = RequestLedger(5)
+    second_ledger = RequestLedger(5)
+
+    with pilot_environment(first_ledger, object(), object()):  # type: ignore[arg-type]
+        BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
+    with pilot_environment(second_ledger, object(), object()):  # type: ignore[arg-type]
+        BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
+
+    assert len(first_ledger.entries) == 1
+    assert len(second_ledger.entries) == 1
+    assert BedrockProvider.generate is fake_generate
+
+
+def test_provider_calls_after_pilot_are_not_recorded_in_pilot_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_fake_provider_methods(monkeypatch)
+    ledger = RequestLedger(5)
+
+    with pilot_environment(ledger, object(), object()):  # type: ignore[arg-type]
+        BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
+    assert len(ledger.entries) == 1
+
+    BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
+
+    assert len(ledger.entries) == 1

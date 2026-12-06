@@ -108,7 +108,7 @@ The tests create data under unique owner ids and delete only those rows. The mig
 
 ## Live Bedrock pilot
 
-`backend/scripts/run_rag_pilot.py` runs one synthetic resume and job through upload, embedding, analysis and four chat questions against the dedicated database. It plans 13 requests (4 chunk embeddings, 1 analysis, 4 query embeddings, 4 chat calls) under a hard ceiling of 20. A ledger counts every request, including failures, before it is made. Each provider uses one SDK attempt. It is a dry run unless `--execute-live` is passed, accepts only the 5435 database, and uses `amazon.nova-lite-v1:0` and `amazon.titan-embed-text-v2:0` in `ap-southeast-2`. Live execution is enabled only inside that process; the application default stays `LLM_PROVIDER=mock`.
+`backend/scripts/run_rag_pilot.py` runs one synthetic resume and job through upload, embedding, analysis and four chat questions against the dedicated database. It plans 13 requests (4 chunk embeddings, 1 analysis, 4 query embeddings, 4 chat calls) under a hard ceiling of 20. A ledger counts every request, including failures, before it is made. Each provider uses one SDK attempt. It is a dry run unless `--execute-live` is passed, accepts only the 5435 database, and uses `amazon.nova-lite-v1:0` and `amazon.titan-embed-text-v2:0` in `ap-southeast-2`. Live execution is enabled only inside that process; the application default stays `LLM_PROVIDER=mock`. The run scopes shared settings, the provider and the provider instrumentation to that run and restores them on success or failure, so repeated runs do not stack ledger wrappers.
 
 ```text
 python -m scripts.run_rag_pilot --execute-live --ledger pilot-ledger.json
