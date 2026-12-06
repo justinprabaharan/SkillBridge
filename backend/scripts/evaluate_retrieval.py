@@ -228,6 +228,8 @@ def evaluate(dataset: dict[str, Any]) -> dict[str, Any]:
                 "returned_hybrid": len(attributed),
                 "insufficient_expected": bool(case.get("expect_insufficient")),
                 "insufficient_actual": summary.insufficient_evidence,
+                "relevance_status": summary.relevance_status,
+                "abstained": not result.chunks,
                 "duplicates": len(returned["hybrid"]) - len(set(returned["hybrid"])),
             }
         )
@@ -257,6 +259,7 @@ def evaluate(dataset: dict[str, Any]) -> dict[str, Any]:
         }
 
     returned_total = sum(case["returned_hybrid"] for case in case_results)
+    unsupported_cases = [case for case in case_results if not case["relevant"]]
     return {
         "top_k": k,
         "cases": len(case_results),
@@ -275,6 +278,12 @@ def evaluate(dataset: dict[str, Any]) -> dict[str, Any]:
             len(case["forbidden_returned"]) for case in case_results
         ),
         "duplicate_chunks_returned": sum(case["duplicates"] for case in case_results),
+        "unsupported_query_evidence_exposure_rate": (
+            sum(case["returned_hybrid"] > 0 for case in unsupported_cases)
+            / len(unsupported_cases)
+            if unsupported_cases
+            else 0.0
+        ),
         "case_results": case_results,
     }
 

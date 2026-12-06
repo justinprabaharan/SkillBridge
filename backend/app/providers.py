@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import logging
 from time import perf_counter_ns
+from uuid import uuid4
 
 import boto3
 from botocore.config import Config
@@ -37,6 +38,8 @@ class GenerationResult:
     content_block_types: tuple[tuple[str, ...], ...] = ()
     latency_ms: int | None = None
     http_status_code: int | None = None
+    request_id: str | None = None
+    model_id: str | None = None
 
 
 class LLMProvider:
@@ -92,6 +95,24 @@ class BedrockProvider(LLMProvider):
         self.temperature = settings.bedrock_temperature
 
     def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+        request_id = str(uuid4())
+        started_ns = perf_counter_ns()
+        try:
+            return self._generate(system_prompt, user_prompt, request_id)
+        except ProviderError as exc:
+            logger.warning(
+                "Bedrock inference completed: request_id=%s model_id=%s "
+                "outcome=failed failure_type=%s latency_ms=%s",
+                request_id,
+                self.model_id,
+                type(exc).__name__,
+                max(0, (perf_counter_ns() - started_ns) // 1_000_000),
+            )
+            raise
+
+    def _generate(
+        self, system_prompt: str, user_prompt: str, request_id: str
+    ) -> GenerationResult:
         inference_config: dict[str, int | float] = {"maxTokens": self.max_output_tokens}
         if self.temperature is not None:
             inference_config["temperature"] = self.temperature
@@ -147,8 +168,12 @@ class BedrockProvider(LLMProvider):
         if not isinstance(response, dict):
             raise ProviderError("Bedrock returned an unexpected response.")
         output = response.get("output")
-        message = output.get("message") if isinstance(output, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
+        response_message = output.get("message") if isinstance(output, dict) else None
+        content = (
+            response_message.get("content")
+            if isinstance(response_message, dict)
+            else None
+        )
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise ProviderError("Bedrock returned an unexpected response.")
         if any("text" in block and not isinstance(block["text"], str) for block in content):
@@ -199,10 +224,15 @@ class BedrockProvider(LLMProvider):
             content_block_types=content_block_types,
             latency_ms=latency_ms,
             http_status_code=http_status_code,
+            request_id=request_id,
+            model_id=self.model_id,
         )
         logger.info(
-            "Bedrock inference returned: input_tokens=%s output_tokens=%s "
-            "stop_reason=%s latency_ms=%s",
+            "Bedrock inference completed: request_id=%s model_id=%s outcome=%s "
+            "input_tokens=%s output_tokens=%s stop_reason=%s latency_ms=%s",
+            result.request_id,
+            result.model_id,
+            "success" if result.stop_reason in SUCCESSFUL_STOP_REASONS else "incomplete",
             result.input_tokens,
             result.output_tokens,
             result.stop_reason,

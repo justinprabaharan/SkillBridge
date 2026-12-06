@@ -185,7 +185,7 @@ def test_five_case_offline_preflight_reports_exact_scope_and_unchanged_budgets(
     assert report["output_token_budget"]["five_case_worst_case_tokens"] == 5120
     assert report["input_token_estimation"]["exact_model_tokenizer"] is False
     assert report["report_contains_document_text"] is False
-    assert report["input_token_estimation"]["estimated_aggregate_tokens"] == 7829
+    assert report["input_token_estimation"]["estimated_aggregate_tokens"] == 7913
     assert report["input_token_estimation"]["estimated_aggregate_tokens"] <= (
         report["input_token_estimation"]["maximum_aggregate_tokens"]
     )

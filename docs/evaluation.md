@@ -43,21 +43,35 @@ These are checks of application behavior given canned responses, not measurement
 
 ## Retrieval evaluation
 
-From `backend`, run `python -m scripts.evaluate_retrieval`. It reads `backend/tests/fixtures/retrieval_golden.json` and makes no network, database or AWS call. The fixture holds 6 synthetic documents for two owners and 11 cases: an exact lexical match, a semantic match with limited lexical overlap, mixed relevance, conflicting evidence, a second document for the same owner, an irrelevant query, no usable embeddings, another owner's document, a stale version, a chunk found by both retrievers (duplicate candidate) and an exact term with a misleading embedding.
+From `backend`, run `python -m scripts.evaluate_retrieval`. It reads `backend/tests/fixtures/retrieval_golden.json` and makes no network, database or AWS call. The fixture holds 6 synthetic documents for two owners and 12 cases, including exact and semantic matches, conflicting evidence, owner and version isolation, irrelevant and unindexed queries, and unsupported lexical overlap.
 
 The chunk and query vectors are hand-assigned over four topic axes. They stand in for embeddings, so the results measure ranking, fusion and scoping, not the quality of Titan embeddings. K is 3 per document; precision divides by the number of chunks returned.
 
-Seven cases name relevant chunks and are scored; the other four check scoping and insufficient evidence.
+Seven cases name relevant chunks and are scored. Vector-only candidates are reported for diagnosis but are withheld from hybrid answer evidence until relevance is calibrated.
 
 | Mode | Recall@3 | Precision@3 | MRR | Hit rate |
 | --- | --- | --- | --- | --- |
 | BM25 only | 0.7143 | 0.7143 | 0.8571 | 0.8571 |
 | Vector only | 1.0 | 0.5 | 0.9048 | 1.0 |
-| Hybrid (RRF) | 1.0 | 0.5 | 1.0 | 1.0 |
+| Hybrid (RRF, lexical evidence gate) | 0.7143 | 0.7143 | 0.8571 | 0.8571 |
 
-Other checks on the hybrid results: source attribution 1.0 (every returned chunk belongs to the selected document, its owner and the current version, with the right filename); insufficient-evidence flag correct in 11 of 11 cases; 0 forbidden chunks (stale or other-owner) returned; 0 duplicate chunks returned.
+Other checks on hybrid results: source attribution 1.0; insufficient-evidence flag correct in 12 of 12 cases; 0 forbidden chunks (stale or other-owner) returned; 0 duplicate chunks returned. Vector-only irrelevant and semantic-only cases abstain. One of five unsupported queries still exposes a lexically matching passage that does not support the asked claim (`employment at Amazon` vs. a reference to Amazon Web Services). The resulting 20% unsupported-query evidence exposure rate is a small-fixture risk proxy, not a measured model false-answer rate.
 
-The lower vector and hybrid precision comes from always filling K with the nearest chunks, including for the irrelevant query, where three unrelated chunks are returned. No similarity cutoff exists, so "insufficient evidence" means nothing was retrieved, not nothing relevant. This is a known limitation, not a passing result. The tests in `backend/tests/test_retrieval.py` assert the scoping, attribution and insufficient-evidence checks and that hybrid is no worse than BM25 on this fixture; they do not assert the numbers above. The fixture was written with these cases in mind and is small, so do not read the table as evidence of general retrieval quality. See [rag.md](rag.md) for the retrieval design.
+The hybrid evidence gate retains lexical matches and lets vector ranks re-order those matches; it does not use a calibrated similarity cutoff. Thus semantic-only recall is intentionally sacrificed until vector relevance is measured. The tests in `backend/tests/test_retrieval.py` assert abstention, scoping, attribution and the known lexical-overlap exposure case. The fixture is small and hand-authored, so these numbers are not evidence of general retrieval quality. See [rag.md](rag.md) for the retrieval design.
+
+## Structured chat contract evaluation
+
+Run `python -m scripts.evaluate_chat` from `backend`. The five canned synthetic cases verify a supported citation, empty-evidence abstention, rejection of an unknown source ID, rejection of malformed schema output, and untrusted-passage framing. The offline result is 5/5 contract cases passed.
+
+| Case | Expected behavior | Result |
+| --- | --- | --- |
+| supported-claim | Accept claim citing retrieved chunk | Pass |
+| empty-evidence-abstention | Return no claims or citations | Pass |
+| unknown-source-rejected | Reject citation outside retrieved evidence | Pass |
+| malformed-output-rejected | Reject extra output fields | Pass |
+| injected-passage-remains-data | Preserve untrusted-data framing | Pass |
+
+These are deterministic checks of application behavior against fixed responses. They do not measure whether a live model's claims are true or whether it resists prompt injection.
 
 ## Bounded Bedrock pilot
 

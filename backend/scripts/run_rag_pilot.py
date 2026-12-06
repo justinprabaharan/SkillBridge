@@ -65,13 +65,14 @@ Cloud infrastructure experience on a major cloud provider.
 Kubernetes experience is preferred.
 """
 QUESTIONS = (
-    ("grounded_relevant", "Does the candidate have cloud infrastructure experience?"),
+    ("grounded_relevant", "Which cloud services are named in the resume?"),
     ("insufficient_evidence", "Does the candidate have quantum chemistry experience?"),
     ("source_attribution", "Which resume passage shows FastAPI experience?"),
     ("repeat_stability", "Does the candidate have cloud infrastructure experience?"),
 )
 NOT_EVIDENCED = re.compile(
-    r"not (?:evidenced|mentioned|found|stated)|no evidence|does not (?:mention|contain|provide|show)|insufficient",
+    r"not (?:evidenced|mentioned|found|stated)|no evidence|does not "
+    r"(?:mention|contain|provide|show|support)|insufficient|uncertain",
     re.IGNORECASE,
 )
 
@@ -132,8 +133,8 @@ def install_ledger(ledger: RequestLedger) -> None:
         )
         return result
 
-    BedrockProvider.generate = counted_generate  # type: ignore[method-assign]
-    TitanTextEmbeddingsV2Provider.embed = counted_embed  # type: ignore[method-assign]
+    setattr(BedrockProvider, "generate", counted_generate)
+    setattr(TitanTextEmbeddingsV2Provider, "embed", counted_embed)
 
 
 def planned_embedding_requests(settings: Settings) -> int:
@@ -163,20 +164,33 @@ def planned_embedding_requests(settings: Settings) -> int:
     return total
 
 
-def estimate_cost(ledger: RequestLedger) -> float:
+def estimate_cost(ledger: RequestLedger) -> tuple[float, bool]:
     cost = 0.0
+    complete = True
     for entry in ledger.entries:
-        tokens_in = entry["input_tokens"] or 0
+        if entry["outcome"] != "success":
+            complete = False
+            continue
+        tokens_in = entry["input_tokens"]
+        if not isinstance(tokens_in, int):
+            complete = False
+            continue
         if entry["kind"] == "generation":
             cost += tokens_in * NOVA_LITE_PRICE[0] / 1e6
-            cost += (entry["output_tokens"] or 0) * NOVA_LITE_PRICE[1] / 1e6
+            tokens_out = entry["output_tokens"]
+            if not isinstance(tokens_out, int):
+                complete = False
+            else:
+                cost += tokens_out * NOVA_LITE_PRICE[1] / 1e6
         else:
             cost += tokens_in * TITAN_V2_PRICE_PER_MILLION / 1e6
-    return cost
+    return cost, complete
 
 
 def build_settings() -> Settings:
-    configured = Settings(_env_file=None).postgres_integration_test_database_url
+    configured = Settings(
+        _env_file=None  # type: ignore[call-arg]
+    ).postgres_integration_test_database_url
     if configured is None:
         raise SystemExit("POSTGRES_INTEGRATION_TEST_DATABASE_URL is required.")
     url = verify_integration_database(configured)
@@ -237,6 +251,7 @@ def run(ledger: RequestLedger, settings: Settings) -> dict[str, Any]:
                         "status": chat.status_code,
                         "answer": body.get("answer"),
                         "evidence_chunk_ids": [item["chunk_id"] for item in body.get("evidence", [])],
+                        "cited_chunk_ids": body.get("cited_chunk_ids", []),
                         "evidence_text": [item["quote"] for item in body.get("evidence", [])],
                         "retrieval": body.get("retrieval"),
                     }
@@ -262,6 +277,15 @@ def summarize(ledger: RequestLedger, results: dict[str, Any]) -> dict[str, Any]:
     insufficient = questions.get("insufficient_evidence", {})
     attribution = questions.get("source_attribution", {})
     successes = [entry for entry in ledger.entries if entry["outcome"] == "success"]
+    estimated_cost, cost_complete = estimate_cost(ledger)
+    input_tokens = [e["input_tokens"] for e in ledger.entries if isinstance(e["input_tokens"], int)]
+    output_tokens = [e["output_tokens"] for e in ledger.entries if isinstance(e["output_tokens"], int)]
+
+    def has_valid_citations(result: dict[str, Any]) -> bool:
+        evidence_ids = set(result.get("evidence_chunk_ids", []))
+        cited_ids = result.get("cited_chunk_ids", [])
+        return bool(cited_ids) and set(cited_ids) <= evidence_ids
+
     return {
         "model_id": PILOT_MODEL_ID,
         "embedding_model_id": PILOT_EMBEDDING_MODEL_ID,
@@ -270,9 +294,10 @@ def summarize(ledger: RequestLedger, results: dict[str, Any]) -> dict[str, Any]:
         "request_ceiling": ledger.limit,
         "successes": len(successes),
         "failures": len(ledger.entries) - len(successes),
-        "input_tokens": sum(e["input_tokens"] or 0 for e in ledger.entries),
-        "output_tokens": sum(e["output_tokens"] or 0 for e in ledger.entries),
-        "estimated_cost_usd": round(estimate_cost(ledger), 6),
+        "known_input_tokens": sum(input_tokens),
+        "known_output_tokens": sum(output_tokens),
+        "token_usage_complete": cost_complete,
+        "known_usage_cost_estimate_usd": round(estimated_cost, 6),
         "analysis_status": results.get("analysis_status"),
         "stored_embeddings": results.get("stored_embeddings"),
         "checks": {
@@ -286,10 +311,14 @@ def summarize(ledger: RequestLedger, results: dict[str, Any]) -> dict[str, Any]:
             "source_attribution_resume_fastapi_chunk": bool(
                 attribution.get("status") == 200
                 and any("FastAPI" in text_ for text_ in attribution.get("evidence_text", []))
+                and has_valid_citations(attribution)
             ),
             "insufficient_answer_states_not_evidenced": bool(NOT_EVIDENCED.search(insufficient.get("answer") or "")),
             "repeat_retrieval_identical": bool(
                 first.get("evidence_chunk_ids") and first.get("evidence_chunk_ids") == repeat.get("evidence_chunk_ids")
+            ),
+            "relevant_answer_citations_valid": bool(
+                first.get("status") == 200 and has_valid_citations(first)
             ),
         },
         "questions": questions,

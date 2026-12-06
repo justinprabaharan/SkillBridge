@@ -41,11 +41,13 @@ class EmbeddingOperationError(RuntimeError):
         operation_id: str,
         requests_made: int,
         input_tokens: int,
+        partial_embeddings: tuple[EmbeddedChunk, ...] = (),
     ) -> None:
         super().__init__(message)
         self.operation_id = operation_id
         self.requests_made = requests_made
         self.input_tokens = input_tokens
+        self.partial_embeddings = partial_embeddings
         self.processing_status: Literal["failed"] = "failed"
 
 
@@ -144,6 +146,7 @@ class EmbeddingOrchestrationService:
                     operation_id=operation_id,
                     requests_made=requests_made,
                     input_tokens=input_tokens,
+                    partial_embeddings=tuple(embedded_chunks),
                 ) from None
 
             try:
@@ -160,6 +163,7 @@ class EmbeddingOrchestrationService:
                     operation_id=operation_id,
                     requests_made=requests_made,
                     input_tokens=input_tokens,
+                    partial_embeddings=tuple(embedded_chunks),
                 ) from None
             input_tokens += result.input_tokens
             embedded_chunks.append(

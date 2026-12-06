@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Literal, Protocol
+import logging
+import sys
+from threading import Lock, LockType
+from typing import ContextManager, Iterator, Literal, Protocol
 from uuid import uuid4
 
 from sqlalchemy import bindparam, text
@@ -13,10 +17,13 @@ from pgvector.sqlalchemy import Vector  # type: ignore[import-untyped]
 
 from .embedding_service import (
     EmbeddedChunk,
+    EmbeddingInputError,
     EmbeddingOperationError,
     EmbeddingOrchestrationService,
 )
-from .models import Chunk, DocumentType
+from .models import Chunk, DocumentType, IndexingStatus
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,11 @@ class EmbeddingOperationRecord:
     status: Literal["running", "succeeded", "failed"]
     expected_chunk_count: int
     persisted_chunk_count: int
+    failure_status: str | None = None
+
+
+class EmbeddingOperationInProgressError(RuntimeError):
+    """An equivalent embedding operation already holds the indexing scope."""
 
 
 class DocumentRepository(Protocol):
@@ -141,6 +153,14 @@ class EmbeddingRepository(Protocol):
 
 
 class EmbeddingOperationRepository(Protocol):
+    def indexing_lock(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> ContextManager[bool]: ...
+
     def start(
         self,
         owner_id: str,
@@ -159,6 +179,14 @@ class EmbeddingOperationRepository(Protocol):
         failure: str | None = None,
     ) -> None: ...
 
+    def latest_operation(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> EmbeddingOperationRecord | None: ...
+
 
 class EmbeddingPersistenceRepository(
     DocumentRepository,
@@ -172,6 +200,22 @@ class EmbeddingPersistenceRepository(
 
 def content_fingerprint(content: bytes) -> str:
     return sha256(content).hexdigest()
+
+
+def _indexing_lock_key(
+    owner_id: str,
+    document_version_id: str,
+    model_id: str,
+    preprocessing_version: str,
+) -> int:
+    scope = "\0".join(
+        (owner_id, document_version_id, model_id, preprocessing_version)
+    )
+    return int.from_bytes(
+        sha256(scope.encode("utf-8")).digest()[:8],
+        "big",
+        signed=True,
+    )
 
 
 INSERT_CHUNK_SQL = text(
@@ -226,6 +270,26 @@ class InMemoryPersistenceRepository:
         self.chunks: dict[str, ChunkRecord] = {}
         self.embeddings: dict[str, EmbeddingRecord] = {}
         self.operations: dict[str, EmbeddingOperationRecord] = {}
+        self._operation_locks: dict[tuple[str, str, str, str], LockType] = {}
+        self._operation_locks_guard = Lock()
+
+    @contextmanager
+    def indexing_lock(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> Iterator[bool]:
+        scope = (owner_id, document_version_id, model_id, preprocessing_version)
+        with self._operation_locks_guard:
+            lock = self._operation_locks.setdefault(scope, Lock())
+        acquired = lock.acquire(blocking=False)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                lock.release()
 
     def ensure_document(
         self,
@@ -444,6 +508,23 @@ class InMemoryPersistenceRepository:
         document = self.documents.get(version.document_id)
         if document is None or document.owner_id != owner_id:
             raise KeyError("Document not found")
+        for operation in tuple(self.operations.values()):
+            if (
+                operation.document_version_id == document_version_id
+                and operation.model_id == model_id
+                and operation.preprocessing_version == preprocessing_version
+                and operation.status == "running"
+            ):
+                self.operations[operation.id] = EmbeddingOperationRecord(
+                    id=operation.id,
+                    document_version_id=operation.document_version_id,
+                    model_id=operation.model_id,
+                    preprocessing_version=operation.preprocessing_version,
+                    status="failed",
+                    expected_chunk_count=operation.expected_chunk_count,
+                    persisted_chunk_count=operation.persisted_chunk_count,
+                    failure_status="embedding operation interrupted",
+                )
         record = EmbeddingOperationRecord(
             id=str(uuid4()),
             document_version_id=document_version_id,
@@ -479,7 +560,26 @@ class InMemoryPersistenceRepository:
             status=status,
             expected_chunk_count=record.expected_chunk_count,
             persisted_chunk_count=persisted_chunk_count,
+            failure_status=failure,
         )
+
+    def latest_operation(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> EmbeddingOperationRecord | None:
+        self.get_version(owner_id, document_version_id)
+        latest: EmbeddingOperationRecord | None = None
+        for operation in self.operations.values():
+            if (
+                operation.document_version_id == document_version_id
+                and operation.model_id == model_id
+                and operation.preprocessing_version == preprocessing_version
+            ):
+                latest = operation
+        return latest
 
 
 class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
@@ -871,6 +971,54 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
             session.commit()
         return persisted
 
+    @contextmanager
+    def indexing_lock(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> Iterator[bool]:
+        lock_key = _indexing_lock_key(
+            owner_id,
+            document_version_id,
+            model_id,
+            preprocessing_version,
+        )
+        with self.engine.connect() as connection:
+            acquired = connection.execute(
+                text("SELECT pg_try_advisory_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            ).scalar_one()
+            if not acquired:
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                active_error = sys.exc_info()[1]
+                try:
+                    released = connection.execute(
+                        text("SELECT pg_advisory_unlock(:lock_key)"),
+                        {"lock_key": lock_key},
+                    ).scalar_one()
+                    if not released:
+                        raise RuntimeError("Embedding indexing lock was not held.")
+                except Exception as release_error:
+                    try:
+                        connection.invalidate()
+                    except Exception as invalidate_error:
+                        logger.error(
+                            "Embedding lock connection invalidation failed",
+                            extra={"error_type": type(invalidate_error).__name__},
+                        )
+                    if active_error is None:
+                        raise
+                    logger.error(
+                        "Embedding indexing lock release failed",
+                        extra={"error_type": type(release_error).__name__},
+                    )
+
     def start(
         self,
         owner_id: str,
@@ -894,6 +1042,25 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
             ).first()
             if version is None:
                 raise KeyError("Document version not found")
+            session.execute(
+                text(
+                    """
+                    UPDATE embedding_operations
+                    SET status = 'failed',
+                        failure_status = 'embedding operation interrupted',
+                        completed_at = now()
+                    WHERE document_version_id = :document_version_id
+                      AND embedding_model_id = :model_id
+                      AND preprocessing_version = :preprocessing_version
+                      AND status = 'running'
+                    """
+                ),
+                {
+                    "document_version_id": document_version_id,
+                    "model_id": model_id,
+                    "preprocessing_version": preprocessing_version,
+                },
+            )
             session.execute(
                 text(
                     """
@@ -960,6 +1127,56 @@ class PostgreSQLPersistenceRepository(InMemoryPersistenceRepository):
             if getattr(result, "rowcount", 0) != 1:
                 raise KeyError("Embedding operation not found")
             session.commit()
+
+    def latest_operation(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> EmbeddingOperationRecord | None:
+        with self.session_factory() as session:
+            row = (
+                session.execute(
+                    text(
+                        """
+                        SELECT eo.id, eo.document_version_id,
+                               eo.embedding_model_id, eo.preprocessing_version,
+                               eo.status, eo.expected_chunk_count,
+                               eo.persisted_chunk_count, eo.failure_status
+                        FROM embedding_operations eo
+                        JOIN document_versions dv ON dv.id = eo.document_version_id
+                        JOIN documents d ON d.id = dv.document_id
+                        WHERE d.owner_id = :owner_id
+                          AND eo.document_version_id = :document_version_id
+                          AND eo.embedding_model_id = :model_id
+                          AND eo.preprocessing_version = :preprocessing_version
+                        ORDER BY eo.started_at DESC, eo.id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {
+                        "owner_id": owner_id,
+                        "document_version_id": document_version_id,
+                        "model_id": model_id,
+                        "preprocessing_version": preprocessing_version,
+                    },
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            return None
+        return EmbeddingOperationRecord(
+            id=row["id"],
+            document_version_id=row["document_version_id"],
+            model_id=row["embedding_model_id"],
+            preprocessing_version=row["preprocessing_version"],
+            status=row["status"],
+            expected_chunk_count=row["expected_chunk_count"],
+            persisted_chunk_count=row["persisted_chunk_count"],
+            failure_status=row["failure_status"],
+        )
 
 
 class EmbeddingPersistenceService:
@@ -1055,23 +1272,53 @@ class EmbeddingPersistenceService:
                 missing,
                 document_version=version.version_number,
             )
-        except EmbeddingOperationError:
+        except (EmbeddingOperationError, EmbeddingInputError) as exc:
+            current = self.repository.compatible_chunk_ids(
+                owner_id,
+                document_version_id,
+                self.orchestrator.model_id,
+                self.orchestrator.preprocessing_version,
+            )
+            completed = len(current) == len(chunks)
             self.repository.finish(
                 owner_id,
                 operation.id,
-                "failed",
-                len(compatible),
-                failure="embedding generation failed",
+                "succeeded" if completed else "failed",
+                len(current),
+                failure=(
+                    None
+                    if completed
+                    else "embedding input rejected"
+                    if isinstance(exc, EmbeddingInputError)
+                    else "embedding generation failed"
+                ),
             )
+            if completed:
+                return EmbeddingOperationRecord(
+                    id=operation.id,
+                    document_version_id=operation.document_version_id,
+                    model_id=operation.model_id,
+                    preprocessing_version=operation.preprocessing_version,
+                    status="succeeded",
+                    expected_chunk_count=operation.expected_chunk_count,
+                    persisted_chunk_count=len(current),
+                )
             raise
-        persisted = self.repository.persist_embeddings(
+        self.repository.persist_embeddings(
             owner_id,
             document_version_id,
             result.embeddings,
         )
-        total = len(compatible) + persisted
-        status: Literal["succeeded", "failed"]
-        status = "succeeded" if total == len(chunks) else "failed"
+        current = self.repository.compatible_chunk_ids(
+            owner_id,
+            document_version_id,
+            self.orchestrator.model_id,
+            self.orchestrator.preprocessing_version,
+        )
+        total = len(current)
+        status: Literal["succeeded", "failed"] = (
+            "succeeded" if total == len(chunks) else "failed"
+        )
         self.repository.finish(owner_id, operation.id, status, total)
         return EmbeddingOperationRecord(
             id=operation.id,
@@ -1081,4 +1328,41 @@ class EmbeddingPersistenceService:
             status=status,
             expected_chunk_count=operation.expected_chunk_count,
             persisted_chunk_count=total,
+        )
+
+    def indexing_status(
+        self, owner_id: str, document_version_id: str, expected_chunk_count: int
+    ) -> IndexingStatus:
+        compatible = self.repository.compatible_chunk_ids(
+            owner_id,
+            document_version_id,
+            self.orchestrator.model_id,
+            self.orchestrator.preprocessing_version,
+        )
+        indexed = min(len(compatible), expected_chunk_count)
+        operation = self.repository.latest_operation(
+            owner_id,
+            document_version_id,
+            self.orchestrator.model_id,
+            self.orchestrator.preprocessing_version,
+        )
+        if indexed >= expected_chunk_count:
+            status: Literal[
+                "not_requested", "pending", "indexed", "partial", "failed"
+            ] = "indexed"
+            retryable = False
+        elif operation is None or operation.status == "running":
+            status = "pending"
+            retryable = True
+        elif indexed:
+            status = "partial"
+            retryable = operation.failure_status == "embedding generation failed"
+        else:
+            status = "failed"
+            retryable = operation.failure_status == "embedding generation failed"
+        return IndexingStatus(
+            status=status,
+            expected_chunks=expected_chunk_count,
+            indexed_chunks=indexed,
+            retryable=retryable,
         )

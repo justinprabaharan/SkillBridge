@@ -44,7 +44,7 @@ def test_converse_payload_and_result(
 ) -> None:
     monkeypatch.setattr(
         "app.providers.perf_counter_ns",
-        Mock(side_effect=[1_000_000, 126_000_000]),
+        Mock(side_effect=[0, 1_000_000, 126_000_000]),
     )
     client.converse.return_value = {
         "output": {"message": {"content": [{"text": "Hello"}, {"text": " world"}]}},
@@ -61,6 +61,11 @@ def test_converse_payload_and_result(
     assert result.content_block_types == (("text",), ("text",))
     assert result.latency_ms == 125
     assert result.http_status_code == 200
+    assert result.request_id
+    assert result.model_id == "example-model"
+    assert "request_id=" in caplog.text
+    assert "model_id=example-model" in caplog.text
+    assert "outcome=success" in caplog.text
     assert "input_tokens=12" in caplog.text
     assert "output_tokens=2" in caplog.text
     assert "latency_ms=125" in caplog.text
@@ -183,6 +188,25 @@ def test_credential_failure_during_client_creation(settings: Settings, monkeypat
     monkeypatch.setattr("app.providers.boto3.client", Mock(side_effect=NoCredentialsError()))
     with pytest.raises(ProviderError, match="credentials are missing"):
         BedrockProvider(settings).generate("system", "user")
+
+
+def test_failed_inference_logs_correlated_metadata_without_prompt_content(
+    settings: Settings,
+    client: Mock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client.converse.side_effect = ReadTimeoutError(
+        endpoint_url="https://example.invalid", error="timeout"
+    )
+
+    with caplog.at_level("WARNING", logger="app.providers"):
+        with pytest.raises(ProviderError):
+            BedrockProvider(settings).generate("private system", "private document")
+
+    assert "request_id=" in caplog.text
+    assert "model_id=example-model" in caplog.text
+    assert "outcome=failed" in caplog.text
+    assert "private" not in caplog.text
 
 
 def test_mock_selection_never_creates_aws_client(

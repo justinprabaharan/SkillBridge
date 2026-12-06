@@ -20,7 +20,10 @@ RRF_K = 60
 CANDIDATE_POOL = 10
 
 INSUFFICIENT_EVIDENCE_ANSWER = (
-    "The selected documents do not contain enough evidence to answer this question."
+    "No sufficiently relevant evidence was found in the selected documents."
+)
+UNCERTAIN_RELEVANCE_ANSWER = (
+    "Retrieved passages could not be verified as relevant, so I cannot answer reliably."
 )
 
 
@@ -192,18 +195,33 @@ class HybridRetriever:
             lexical_total += len(lexical)
             vector_total += len(vector.hits)
             unembedded += vector.unembedded_chunks
-            selected.extend(
-                reciprocal_rank_fusion(
-                    lexical, [hit.chunk for hit in vector.hits], top_k
-                )
+            lexical_ids = {(chunk.document_id, chunk.id) for chunk in lexical}
+            fused = reciprocal_rank_fusion(
+                lexical,
+                [hit.chunk for hit in vector.hits],
+                len(lexical) + len(vector.hits),
             )
+            verified = [
+                chunk
+                for chunk in fused
+                if (chunk.document_id, chunk.id) in lexical_ids
+            ]
+            selected.extend(verified[:top_k])
         summary = RetrievalSummary(
             lexical_candidates=lexical_total,
             vector_candidates=vector_total,
             unembedded_chunks=unembedded,
             degraded=unembedded > 0,
-            # Missing embeddings can hide relevant chunks, so emptiness proves nothing then.
-            insufficient_evidence=not selected and unembedded == 0,
+            insufficient_evidence=(
+                lexical_total == 0 and vector_total == 0 and unembedded == 0
+            ),
+            relevance_status=(
+                "relevant"
+                if lexical_total
+                else "uncertain"
+                if vector_total or unembedded
+                else "none"
+            ),
         )
         logger.log(
             logging.WARNING if summary.degraded else logging.INFO,

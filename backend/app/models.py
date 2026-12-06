@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, StringConstraints, model_validator
 
 
 class DocumentType(StrEnum):
@@ -37,6 +37,13 @@ class Chunk(BaseModel):
     end_offset: int | None = Field(default=None, exclude=True)
 
 
+class IndexingStatus(BaseModel):
+    status: Literal["not_requested", "pending", "indexed", "partial", "failed"]
+    expected_chunks: int = Field(ge=0)
+    indexed_chunks: int = Field(ge=0)
+    retryable: bool
+
+
 class Document(BaseModel):
     id: str
     owner_id: str = Field(min_length=1, exclude=True)
@@ -45,6 +52,10 @@ class Document(BaseModel):
     content_type: str
     created_at: datetime
     chunks: list[Chunk] = Field(default_factory=list)
+
+
+class DocumentUploadResponse(Document):
+    indexing: IndexingStatus
 
 
 class Evidence(BaseModel):
@@ -190,9 +201,31 @@ class RetrievalSummary(BaseModel):
     unembedded_chunks: int = Field(ge=0)
     degraded: bool
     insufficient_evidence: bool
+    relevance_status: Literal["relevant", "uncertain", "none"]
+
+
+class ChatClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: NonEmptyText
+    source_chunk_ids: list[StrictStr] = Field(min_length=1)
+
+
+class ChatGenerationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claims: list[ChatClaim]
+    insufficient_evidence: StrictBool
+
+    @model_validator(mode="after")
+    def claims_match_evidence_state(self) -> "ChatGenerationResponse":
+        if self.insufficient_evidence == bool(self.claims):
+            raise ValueError("Claims must be present only when evidence is sufficient.")
+        return self
 
 
 class ChatResponse(BaseModel):
     answer: str
     evidence: list[Evidence]
     retrieval: RetrievalSummary | None = None
+    cited_chunk_ids: list[str] = Field(default_factory=list)

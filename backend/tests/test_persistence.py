@@ -149,6 +149,17 @@ class PostgreSQLRepositoryContractDouble:
             owner_id, operation_id, status, persisted_chunk_count, failure
         )
 
+    def latest_operation(
+        self,
+        owner_id: str,
+        document_version_id: str,
+        model_id: str,
+        preprocessing_version: str,
+    ) -> EmbeddingOperationRecord | None:
+        return self._storage.latest_operation(
+            owner_id, document_version_id, model_id, preprocessing_version
+        )
+
 
 def make_chunks(document_id: str = "doc-1") -> list[Chunk]:
     return [
@@ -331,11 +342,15 @@ def test_duplicate_processing_reuses_existing_compatible_embeddings() -> None:
     service, repository = make_service(provider)
     version_id, chunks = persist_document(repository)
 
+    pending = service.indexing_status("owner-1", version_id, len(chunks))
     first = service.process_embeddings("owner-1", version_id, chunks)
     second = service.process_embeddings("owner-1", version_id, chunks)
+    indexed = service.indexing_status("owner-1", version_id, len(chunks))
 
+    assert pending.status == "pending" and pending.retryable is True
     assert first.status == "succeeded"
     assert second.status == "succeeded"
+    assert indexed.status == "indexed" and indexed.retryable is False
     assert provider.inputs == ["chunk 1", "chunk 2"]
     assert len(repository.embeddings) == 2
 
@@ -419,6 +434,10 @@ def test_provider_failure_records_failed_operation() -> None:
     assert operation.status == "failed"
     assert operation.persisted_chunk_count == 0
     assert operation.expected_chunk_count == 2
+    status = service.indexing_status("owner-1", version_id, len(chunks))
+    assert status.status == "failed"
+    assert status.indexed_chunks == 0
+    assert status.retryable is True
 
 
 def test_1024_dimensions_are_required_for_persistence() -> None:

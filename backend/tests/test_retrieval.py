@@ -89,17 +89,19 @@ def test_fusion_limits_results_to_top_k() -> None:
     assert len(reciprocal_rank_fusion(chunks, [], top_k=2)) == 2
 
 
-def test_hybrid_returns_semantic_match_without_lexical_overlap() -> None:
+def test_hybrid_marks_semantic_only_candidates_uncertain() -> None:
     catalog = InMemoryVectorCatalog()
     catalog.add(make_chunk("cloud", "Deployed on Amazon Web Services", 1), (1.0, 0.0))
     catalog.add(make_chunk("people", "Mentored junior engineers", 2), (0.0, 1.0))
 
     result = retrieve(catalog, "cloud infrastructure")
 
-    assert result.chunks[0].id == "cloud"
+    assert result.chunks == ()
     assert result.summary is not None
     assert result.summary.lexical_candidates == 0
     assert result.summary.vector_candidates == 2
+    assert result.summary.relevance_status == "uncertain"
+    assert result.summary.insufficient_evidence is False
 
 
 def test_hybrid_ignores_unranked_lexical_fallback_for_stop_word_queries() -> None:
@@ -111,7 +113,8 @@ def test_hybrid_ignores_unranked_lexical_fallback_for_stop_word_queries() -> Non
 
     assert result.summary is not None
     assert result.summary.lexical_candidates == 0
-    assert [chunk.id for chunk in result.chunks] == ["near", "far"]
+    assert result.summary.relevance_status == "uncertain"
+    assert result.chunks == ()
 
 
 def test_hybrid_reports_missing_embeddings_and_keeps_lexical_results() -> None:
@@ -125,6 +128,7 @@ def test_hybrid_reports_missing_embeddings_and_keeps_lexical_results() -> None:
     assert result.summary.degraded is True
     assert result.summary.unembedded_chunks == 1
     assert result.summary.insufficient_evidence is False
+    assert result.summary.relevance_status == "relevant"
 
 
 def test_hybrid_marks_insufficient_evidence_when_nothing_is_retrieved() -> None:
@@ -133,6 +137,7 @@ def test_hybrid_marks_insufficient_evidence_when_nothing_is_retrieved() -> None:
     assert result.chunks == ()
     assert result.summary is not None
     assert result.summary.insufficient_evidence is True
+    assert result.summary.relevance_status == "none"
 
 
 def test_hybrid_does_not_claim_insufficient_evidence_when_chunks_lack_embeddings() -> None:
@@ -145,6 +150,7 @@ def test_hybrid_does_not_claim_insufficient_evidence_when_chunks_lack_embeddings
     assert result.summary is not None
     assert result.summary.degraded is True
     assert result.summary.insufficient_evidence is False
+    assert result.summary.relevance_status == "uncertain"
 
 
 def test_hybrid_fails_instead_of_falling_back_when_query_embedding_fails() -> None:
@@ -195,8 +201,20 @@ def test_golden_dataset_respects_scope_attribution_and_insufficient_evidence() -
     assert report["insufficient_evidence_correct"] == report["cases"]
 
 
-def test_golden_dataset_hybrid_is_not_worse_than_lexical_on_synthetic_cases() -> None:
-    metrics = evaluate(load_dataset())["metrics"]
+def test_golden_dataset_abstains_on_unverified_vector_only_candidates() -> None:
+    report = evaluate(load_dataset())
+    irrelevant = next(
+        case for case in report["case_results"] if case["id"] == "irrelevant-query"
+    )
+    lexical_overlap = next(
+        case
+        for case in report["case_results"]
+        if case["id"] == "unsupported-lexical-overlap"
+    )
 
-    for name in ("recall_at_k", "mrr", "hit_rate"):
-        assert metrics["hybrid"][name] >= metrics["lexical"][name]
+    assert irrelevant["returned"]["hybrid"] == []
+    assert irrelevant["relevance_status"] == "uncertain"
+    assert irrelevant["abstained"] is True
+    assert lexical_overlap["returned"]["hybrid"] == ["ra-2"]
+    assert lexical_overlap["abstained"] is False
+    assert report["unsupported_query_evidence_exposure_rate"] == 0.2
