@@ -1,6 +1,7 @@
 ---
+name: plan-change
 description: Plan a change before any code is written
-agent: agent
+disable-model-invocation: true
 ---
 I want to make this change: ${input:what}
 

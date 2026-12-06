@@ -1,6 +1,7 @@
 ---
+name: add-llm-eval
 description: Add a small evaluation set and runner for an LLM feature
-agent: agent
+disable-model-invocation: true
 ---
 For ${input:feature:the LLM feature}, add:
 1. `evals/cases.json` with at least 5 realistic synthetic cases (input, expected properties). Mix easy cases and at least one adversarial one (prompt injection or missing evidence).

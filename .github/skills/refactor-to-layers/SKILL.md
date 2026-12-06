@@ -1,6 +1,7 @@
 ---
+name: refactor-to-layers
 description: Move logic out of a route handler into services and repositories
-agent: agent
+disable-model-invocation: true
 ---
 Refactor ${input:target:the route or module to refactor} into the project's layers.
 
