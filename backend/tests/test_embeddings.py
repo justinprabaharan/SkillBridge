@@ -1,5 +1,6 @@
 import json
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import Mock
 
 import boto3
@@ -98,6 +99,36 @@ def test_supported_dimensions_are_configurable(
 def test_unsupported_dimensions_are_rejected_by_settings(dimensions: int) -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, embedding_dimensions=dimensions)
+
+
+@pytest.mark.parametrize("dimensions", [256, 512, 1024])
+def test_embedding_dimensions_parse_from_environment(
+    monkeypatch: pytest.MonkeyPatch, dimensions: int
+) -> None:
+    monkeypatch.setenv("EMBEDDING_DIMENSIONS", str(dimensions))
+
+    assert Settings.model_validate({"_env_file": None}).embedding_dimensions == dimensions
+
+
+@pytest.mark.parametrize("dimensions", ["1536", "1024.0", "invalid"])
+def test_invalid_embedding_dimensions_are_rejected_from_environment(
+    monkeypatch: pytest.MonkeyPatch, dimensions: str
+) -> None:
+    monkeypatch.setenv("EMBEDDING_DIMENSIONS", dimensions)
+
+    with pytest.raises(ValueError):
+        Settings.model_validate({"_env_file": None})
+
+
+def test_example_environment_file_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EMBEDDING_DIMENSIONS", raising=False)
+    monkeypatch.delenv("BEDROCK_MAX_OUTPUT_TOKENS", raising=False)
+    settings = Settings.model_validate(
+        {"_env_file": Path(__file__).resolve().parents[1] / ".env.example"}
+    )
+
+    assert settings.embedding_dimensions == 1024
+    assert settings.bedrock_max_output_tokens == 1024
 
 
 def test_unsupported_embedding_model_is_rejected(settings: Settings) -> None:

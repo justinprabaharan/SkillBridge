@@ -1,13 +1,22 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Barrier
+from uuid import uuid4
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
+import app.main as api
+from app.catalog import PostgreSQLDocumentCatalog
+from app.config import Settings
 from app.embedding_service import (
     EmbeddedChunk,
     EmbeddingOperationError,
@@ -22,6 +31,16 @@ from app.persistence import (
     PostgreSQLPersistenceRepository,
     content_fingerprint,
 )
+from app.providers import MockProvider
+
+
+def loopback_client_for(application: FastAPI) -> TestClient:
+    async def direct_loopback(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await application(scope, receive, send)
+
+    return TestClient(direct_loopback)
 
 
 class FakeEmbeddingProvider:
@@ -35,6 +54,19 @@ class FakeEmbeddingProvider:
 
     def embed_many(self, texts: Sequence[str]) -> tuple[EmbeddingResult, ...]:
         raise AssertionError("The orchestration service embeds chunks individually.")
+
+
+@pytest.fixture
+def postgres_api_client(
+    monkeypatch: pytest.MonkeyPatch,
+    loopback_client: TestClient,
+    postgres_engine: Engine,
+) -> Iterator[TestClient]:
+    overrides = api.app.dependency_overrides.copy()
+    overrides[api.get_catalog] = lambda: PostgreSQLDocumentCatalog(postgres_engine)
+    monkeypatch.setattr(api.app, "dependency_overrides", overrides)
+    monkeypatch.setattr(api, "provider", MockProvider())
+    yield loopback_client
 
 
 def make_chunks(
@@ -131,6 +163,185 @@ def test_postgres_connection_reports_test_database_and_version(
     assert version.startswith("PostgreSQL 17.")
 
 
+def test_postgres_readiness_endpoint_reports_healthy_storage(
+    postgres_api_client: TestClient,
+) -> None:
+    assert postgres_api_client.get("/api/health").status_code == 200
+    response = postgres_api_client.get("/api/ready")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+
+
+@pytest.mark.parametrize("document_type", ["resume", "job"])
+def test_chat_rejects_analysis_after_persisted_version_changes(
+    postgres_api_client: TestClient,
+    postgres_engine: Engine,
+    document_type: str,
+) -> None:
+    owner_id = f"integration-stale-analysis-{uuid4()}"
+    headers = {"X-Development-User": owner_id}
+    catalog = PostgreSQLDocumentCatalog(postgres_engine)
+
+    try:
+        resume = postgres_api_client.post(
+            "/api/documents/resume",
+            headers=headers,
+            files={
+                "file": ("resume.txt", b"Python engineer with PostgreSQL experience")
+            },
+        ).json()
+        job = postgres_api_client.post(
+            "/api/documents/jobs",
+            headers=headers,
+            files={"file": ("job.txt", b"Python role requiring PostgreSQL")},
+        ).json()
+        selected = resume if document_type == "resume" else job
+        document_id = selected["id"]
+        analysis_response = postgres_api_client.post(
+            f"/api/analysis/{job['id']}",
+            headers=headers,
+            params={"resume_id": resume["id"]},
+        )
+        assert analysis_response.status_code == 200
+        previous_version = catalog.get_document_version(owner_id, document_id)
+        assert previous_version is not None
+
+        updated_version, created = PostgreSQLPersistenceRepository(
+            postgres_engine
+        ).ensure_version(
+            owner_id,
+            document_id,
+            content_fingerprint(f"independent {document_type} version".encode()),
+        )
+        assert created is True
+        assert updated_version.is_current is True
+        assert catalog.get_document_version(owner_id, document_id) != previous_version
+
+        response = postgres_api_client.post(
+            "/api/chat",
+            headers=headers,
+            json={
+                "question": "What experience is relevant?",
+                "resume_id": resume["id"],
+                "job_id": job["id"],
+                "analysis": analysis_response.json(),
+            },
+        )
+
+        assert response.status_code == 409
+        assert response.json()["detail"] == (
+            "Analysis does not match the selected documents. Analyze the selected job again."
+        )
+    finally:
+        with postgres_engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM documents WHERE owner_id = :owner_id"),
+                {"owner_id": owner_id},
+            )
+
+
+def test_app_instances_isolate_ephemeral_state_and_preserve_postgres_documents(
+    monkeypatch: pytest.MonkeyPatch,
+    postgres_engine: Engine,
+    postgres_integration_url: SecretStr,
+) -> None:
+    monkeypatch.setattr(
+        api,
+        "settings",
+        Settings.model_validate(
+            {
+                "_env_file": None,
+                "document_store": "postgres",
+                "database_url": postgres_integration_url,
+            }
+        ),
+    )
+    monkeypatch.setattr(api, "provider", MockProvider())
+    owner_id = f"integration-restart-{uuid4()}"
+    headers = {"X-Development-User": owner_id}
+    first_app = api.create_app()
+    second_app = api.create_app()
+    first_state: api.ApplicationState | None = None
+    first_catalog: PostgreSQLDocumentCatalog | None = None
+    first_pool: object | None = None
+    second_catalog: PostgreSQLDocumentCatalog | None = None
+    second_pool: object | None = None
+
+    try:
+        with loopback_client_for(first_app) as first_client:
+            state: api.ApplicationState = first_app.state.runtime
+            first_app_catalog: PostgreSQLDocumentCatalog = first_app.state.catalog
+            first_state = state
+            first_catalog = first_app_catalog
+            first_pool = first_app_catalog.engine.pool
+            resume = first_client.post(
+                "/api/documents/resume",
+                headers=headers,
+                files={"file": ("resume.txt", b"Python engineer")},
+            ).json()
+            job = first_client.post(
+                "/api/documents/jobs",
+                headers=headers,
+                files={"file": ("job.txt", b"Python role")},
+            ).json()
+            analysis_response = first_client.post(
+                f"/api/analysis/{job['id']}",
+                headers=headers,
+                params={"resume_id": resume["id"]},
+            )
+            assert analysis_response.status_code == 200
+            analysis = analysis_response.json()
+            assert state.analyses
+            assert state.document_versions
+
+        assert first_catalog is not None
+        assert first_state is not None
+        assert first_pool is not None
+        assert first_catalog.engine.pool is not first_pool
+        assert first_state.analyses == {}
+        assert first_state.document_versions == {}
+        assert first_state.analysis_versions == {}
+        assert not hasattr(first_app.state, "catalog")
+        assert not hasattr(first_app.state, "runtime")
+
+        with loopback_client_for(second_app) as second_client:
+            second_app_catalog: PostgreSQLDocumentCatalog = second_app.state.catalog
+            second_catalog = second_app_catalog
+            second_pool = second_app_catalog.engine.pool
+            second_state: api.ApplicationState = second_app.state.runtime
+            assert second_state is not first_state
+            assert second_state.analyses == {}
+            assert second_state.document_versions == {}
+            assert second_client.get("/api/documents", headers=headers).json() == [
+                resume,
+                job,
+            ]
+            chat = second_client.post(
+                "/api/chat",
+                headers=headers,
+                json={
+                    "question": "What experience is relevant?",
+                    "resume_id": resume["id"],
+                    "job_id": job["id"],
+                    "analysis": analysis,
+                },
+            )
+            assert chat.status_code == 409
+
+        assert second_catalog is not None
+        assert second_pool is not None
+        assert second_catalog.engine.pool is not second_pool
+        assert not hasattr(second_app.state, "catalog")
+        assert not hasattr(second_app.state, "runtime")
+    finally:
+        with postgres_engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM documents WHERE owner_id = :owner_id"),
+                {"owner_id": owner_id},
+            )
+
+
 def test_alembic_migration_installs_expected_schema_and_vector_extension(
     postgres_engine: Engine,
     postgres_migrated: None,
@@ -213,6 +424,44 @@ def test_document_creation_and_version_reuse(
     assert created_again is False
     assert version == reused_version
     assert postgres_repository.get_version(owner_id, version.id) == version
+
+
+def test_concurrent_distinct_versions_leave_one_current(
+    postgres_repository: PostgreSQLPersistenceRepository,
+    postgres_owner_document: tuple[str, str],
+) -> None:
+    owner_id, document_id = postgres_owner_document
+    postgres_repository.ensure_document(
+        owner_id,
+        document_id,
+        "synthetic-resume.txt",
+        DocumentType.RESUME,
+        "text/plain",
+    )
+
+    start = Barrier(2)
+
+    def create_version(content: bytes) -> DocumentVersionRecord:
+        start.wait()
+        version, _ = postgres_repository.ensure_version(
+            owner_id, document_id, content_fingerprint(content)
+        )
+        return version
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        versions = list(
+            executor.map(
+                create_version, (b"first synthetic version", b"second version")
+            )
+        )
+
+    assert sorted(version.version_number for version in versions) == [1, 2]
+    stored_versions = [
+        postgres_repository.get_version(owner_id, version.id) for version in versions
+    ]
+    current_versions = [version for version in stored_versions if version.is_current]
+    assert len(current_versions) == 1
+    assert current_versions[0].version_number == 2
 
 
 def test_chunks_persist_metadata_and_read_in_sequence_order(

@@ -444,7 +444,7 @@ def make_integration_url(
     username: str | None = "skillbridge",
     password: str | None = None,
     host: str | None = "127.0.0.1",
-    port: int | None = 5433,
+    port: int | None = 5434,
     database: str | None = "skillbridge_test",
     query: Mapping[str, Sequence[str] | str] | None = None,
 ) -> URL:
@@ -602,10 +602,6 @@ def test_integration_fixture_url_representation_hides_password(
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "true")
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_DATABASE_URL", full_url)
 
-    def unexpected_secret_read() -> dict[str, str]:
-        raise AssertionError("The secret file must not be read.")
-
-    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
     fixture: Generator[SecretStr, None, None] = unwrap(
         conftest.postgres_integration_url
     )()
@@ -710,46 +706,27 @@ def test_integration_fixture_stops_before_reading_secrets_without_opt_in(
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", enabled)
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "false")
 
-    def unexpected_secret_read() -> dict[str, str]:
-        raise AssertionError("The secret file must not be read.")
-
-    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
     fixture: Iterator[SecretStr] = unwrap(conftest.postgres_integration_url)()
 
     with pytest.raises(expected_exception, match=message):
         next(fixture)
 
 
-def test_integration_fixture_accepts_matching_secret_url(
+def test_integration_fixture_requires_an_explicit_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    password = f"synthetic-{uuid4()}"
-    url = make_integration_url(password=password)
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ENABLED", "true")
     monkeypatch.setenv("POSTGRES_INTEGRATION_TEST_ALLOW_MIGRATIONS", "true")
-    monkeypatch.setenv(
-        "POSTGRES_INTEGRATION_TEST_DATABASE_URL",
-        url.render_as_string(hide_password=False),
-    )
-    monkeypatch.setattr(
-        conftest,
-        "_read_postgres_secret_file",
-        lambda: {
-            "POSTGRES_DB": "skillbridge_test",
-            "POSTGRES_USER": "skillbridge",
-            "POSTGRES_PASSWORD": password,
-        },
-    )
+    monkeypatch.delenv("POSTGRES_INTEGRATION_TEST_DATABASE_URL", raising=False)
     fixture: Generator[SecretStr, None, None] = unwrap(
         conftest.postgres_integration_url
     )()
-    try:
-        assert next(fixture) == SecretStr(url.render_as_string(hide_password=False))
-    finally:
-        fixture.close()
+
+    with pytest.raises(pytest.fail.Exception, match="require an explicit"):
+        next(fixture)
 
 
-def test_integration_fixture_uses_isolated_url_without_existing_secret(
+def test_integration_fixture_accepts_explicit_isolated_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     url = make_integration_url(port=5434)
@@ -760,10 +737,6 @@ def test_integration_fixture_uses_isolated_url_without_existing_secret(
         url.render_as_string(hide_password=False),
     )
 
-    def unexpected_secret_read() -> dict[str, str]:
-        raise AssertionError("The existing secret file must not be read.")
-
-    monkeypatch.setattr(conftest, "_read_postgres_secret_file", unexpected_secret_read)
     fixture: Generator[SecretStr, None, None] = unwrap(
         conftest.postgres_integration_url
     )()
@@ -771,6 +744,44 @@ def test_integration_fixture_uses_isolated_url_without_existing_secret(
         assert next(fixture) == SecretStr(url.render_as_string(hide_password=False))
     finally:
         fixture.close()
+
+
+def test_postgres_engine_rejects_wrong_database_before_yield(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResult:
+        def scalar_one(self) -> str:
+            return "unexpected_database"
+
+    class FakeConnection:
+        def __enter__(self) -> "FakeConnection":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def execute(self, statement: object) -> FakeResult:
+            return FakeResult()
+
+    class FakeEngine:
+        disposed = False
+
+        def connect(self) -> FakeConnection:
+            return FakeConnection()
+
+        def dispose(self) -> None:
+            self.disposed = True
+
+    engine = FakeEngine()
+    monkeypatch.setattr(conftest, "create_database_engine", lambda _: engine)
+    fixture: Generator[Engine, None, None] = unwrap(conftest.postgres_engine)(
+        SecretStr("synthetic-test-url")
+    )
+
+    with pytest.raises(RuntimeError, match="unexpected database"):
+        next(fixture)
+
+    assert engine.disposed is True
 
 
 def test_integration_database_accepts_isolated_test_port() -> None:
@@ -779,11 +790,8 @@ def test_integration_database_accepts_isolated_test_port() -> None:
     assert verify_integration_database(url) == url
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
-def test_integration_database_accepts_only_approved_loopback_hosts(
-    host: str,
-) -> None:
-    url = make_integration_url(host=host)
+def test_integration_database_accepts_only_the_required_loopback_host() -> None:
+    url = make_integration_url(host="127.0.0.1")
 
     assert verify_integration_database(url) == url
 
@@ -795,7 +803,9 @@ def test_integration_database_accepts_only_approved_loopback_hosts(
         make_integration_url(drivername="postgresql+asyncpg"),
         make_integration_url(database="skillbridge"),
         make_integration_url(host="db.example.com"),
+        make_integration_url(host="localhost"),
         make_integration_url(port=5432),
+        make_integration_url(port=5433),
         make_integration_url(port=5435),
         make_integration_url(username=""),
         make_integration_url(password=""),

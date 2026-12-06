@@ -17,15 +17,15 @@ import app.identity as identity
 from app.config import Settings
 from app.analysis import AnalysisOutputError
 from app.providers import BedrockProvider, GenerationResult, MockProvider, ProviderError
-from app.store import ChunkStore
+from app.catalog import InMemoryDocumentCatalog
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient) -> TestClient:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
-    monkeypatch.setattr(api, "analyses", {})
-    monkeypatch.setattr(api, "document_versions", {})
+    catalog = InMemoryDocumentCatalog()
+    overrides = api.app.dependency_overrides.copy()
+    overrides[api.get_catalog] = lambda: catalog
+    monkeypatch.setattr(api.app, "dependency_overrides", overrides)
     return loopback_client
 
 
@@ -144,9 +144,9 @@ def test_upload_offloads_extraction_and_chunking_to_worker_thread(
     )
 
     assert response.status_code == 200
-    assert offloaded_functions == [api._extract_and_chunk]
-    assert len(event_loop_threads) == len(worker_threads) == 1
-    assert event_loop_threads[0] != worker_threads[0]
+    assert offloaded_functions == [api._extract_and_chunk, api._commit_upload]
+    assert len(event_loop_threads) == len(worker_threads) == 2
+    assert set(event_loop_threads).isdisjoint(worker_threads)
 
 
 def test_upload_uses_configured_default_chunking_settings(
@@ -1108,7 +1108,7 @@ def test_chat_rejects_missing_mismatched_forged_and_deleted_analysis(
         **payload, "analysis": analysis,
     }).status_code == 404
     assert client.delete(f"/api/documents/{first['id']}", headers=headers).status_code == 204
-    assert not api.analyses
+    assert not api.app.state.runtime.analyses
     assert client.post("/api/chat", headers=headers, json={**payload, "analysis": analysis}).status_code == 404
     assert not calls
 
@@ -1304,7 +1304,7 @@ def test_document_invalidation_during_analysis_rejects_stale_result(
             release.set()
         response = future.result(timeout=10)
     assert response.status_code == 409
-    assert ("owner", resume["id"], job["id"]) not in api.analyses
+    assert ("owner", resume["id"], job["id"]) not in api.app.state.runtime.analyses
 
 
 def test_generation_id_rejects_replay_even_with_identical_content(

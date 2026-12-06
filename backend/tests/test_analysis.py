@@ -12,7 +12,6 @@ from app.ingestion import chunk_text
 from app.models import Chunk, DocumentType, ScoredRequirement
 from app.providers import BedrockProvider, GenerationResult, LLMProvider, ProviderError
 from app.scoring import calculate_alignment
-from app.store import ChunkStore
 
 
 def item(skill: str, importance: str, classification: str, evidence: str | None) -> dict:
@@ -1449,11 +1448,6 @@ def test_combined_skill_mention_does_not_inherit_unrelated_professional_work() -
 def test_pilot_analysis_endpoint_uses_all_uploaded_chunks_and_verified_evidence(
     monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient,
 ) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
-    monkeypatch.setattr(api, "analyses", {})
-    monkeypatch.setattr(api, "document_versions", {})
-
     class PilotProvider(LLMProvider):
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             prompt = json.loads(user_prompt)
@@ -1582,8 +1576,6 @@ def test_model_cannot_forge_public_source_metadata() -> None:
 
 
 def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
     client = loopback_client
     resume = client.post("/api/documents/resume", files={"file": ("r.txt", b"Python")}).json()["id"]
     job = client.post("/api/documents/jobs", files={"file": ("j.txt", b"Python")}).json()["id"]
@@ -1607,8 +1599,6 @@ def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.Monke
 def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
     monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient,
 ) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
     settings = Settings(
         _env_file=None, aws_region="ap-southeast-2",
         bedrock_model_id="amazon.nova-lite-v1:0",
@@ -1647,8 +1637,6 @@ def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
 def test_endpoint_reports_bedrock_token_limit_without_exposing_output(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, loopback_client: TestClient,
 ) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
     settings = Settings(
         _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
     )
@@ -1680,8 +1668,6 @@ def test_endpoint_accepts_complete_analysis_larger_than_previous_token_cap(
     caplog: pytest.LogCaptureFixture,
     loopback_client: TestClient,
 ) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
     settings = Settings(
         _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
     )
@@ -1731,8 +1717,6 @@ def test_endpoint_accepts_complete_analysis_larger_than_previous_token_cap(
 def test_schema_diagnostics_do_not_log_untrusted_field_names(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, loopback_client: TestClient,
 ) -> None:
-    monkeypatch.setattr(api, "documents", {})
-    monkeypatch.setattr(api, "chunks", ChunkStore())
     data = response()
     data["SECRET_TOP_LEVEL"] = "value"
     data["requirements"][0]["SECRET_NESTED"] = "value"
