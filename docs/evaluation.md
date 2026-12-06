@@ -41,6 +41,24 @@ These are checks of application behavior given canned responses, not measurement
 
 `backend/scripts/preflight_synthetic_five_case.py` is an offline-only preflight for a proposed five-case scope. It does not enable or authorize live execution. It reports the proposal as blocked because five requests and their output-token caps exceed the existing three-request and 3,072-token aggregate output limits. The separate `run_synthetic_five_case.py` runner is covered with fixed test providers; those tests do not constitute a live evaluation.
 
+## Retrieval evaluation
+
+From `backend`, run `python -m scripts.evaluate_retrieval`. It reads `backend/tests/fixtures/retrieval_golden.json` and makes no network, database or AWS call. The fixture holds 6 synthetic documents for two owners and 11 cases: an exact lexical match, a semantic match with limited lexical overlap, mixed relevance, conflicting evidence, a second document for the same owner, an irrelevant query, no usable embeddings, another owner's document, a stale version, a chunk found by both retrievers (duplicate candidate) and an exact term with a misleading embedding.
+
+The chunk and query vectors are hand-assigned over four topic axes. They stand in for embeddings, so the results measure ranking, fusion and scoping, not the quality of Titan embeddings. K is 3 per document; precision divides by the number of chunks returned.
+
+Seven cases name relevant chunks and are scored; the other four check scoping and insufficient evidence.
+
+| Mode | Recall@3 | Precision@3 | MRR | Hit rate |
+| --- | --- | --- | --- | --- |
+| BM25 only | 0.7143 | 0.7143 | 0.8571 | 0.8571 |
+| Vector only | 1.0 | 0.5 | 0.9048 | 1.0 |
+| Hybrid (RRF) | 1.0 | 0.5 | 1.0 | 1.0 |
+
+Other checks on the hybrid results: source attribution 1.0 (every returned chunk belongs to the selected document, its owner and the current version, with the right filename); insufficient-evidence flag correct in 11 of 11 cases; 0 forbidden chunks (stale or other-owner) returned; 0 duplicate chunks returned.
+
+The lower vector and hybrid precision comes from always filling K with the nearest chunks, including for the irrelevant query, where three unrelated chunks are returned. No similarity cutoff exists, so "insufficient evidence" means nothing was retrieved, not nothing relevant. This is a known limitation, not a passing result. The tests in `backend/tests/test_retrieval.py` assert the scoping, attribution and insufficient-evidence checks and that hybrid is no worse than BM25 on this fixture; they do not assert the numbers above. The fixture was written with these cases in mind and is small, so do not read the table as evidence of general retrieval quality. See [rag.md](rag.md) for the retrieval design.
+
 ## Bounded Bedrock pilot
 
 The optional live benchmark in `backend/scripts/evaluate_benchmark.py` selects three synthetic cases and uses `amazon.nova-lite-v1:0` in `ap-southeast-2`. Planning is non-executing by default. Live execution requires `--execute-live`, the separate `--confirmation` and `--cost-risk-acceptance` values, matching approved model and region arguments, Bedrock configuration, and available AWS credentials.

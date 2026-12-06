@@ -22,3 +22,8 @@ not coupled to synchronous ingestion.
 Configure `DATABASE_URL` for PostgreSQL. Migrations are in
 `backend/migrations` and use Alembic. Live AWS execution remains disabled by
 default.
+
+`EmbeddingOrchestrationService.embed_query` embeds one retrieval query with the
+same model, dimensions and validation as chunks (one request, no retries). With
+`RETRIEVAL_MODE=hybrid`, upload embeds the saved document's chunks and chat
+embeds each question; see [rag.md](rag.md).
