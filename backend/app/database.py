@@ -5,6 +5,11 @@ from sqlalchemy.exc import ArgumentError
 from sqlalchemy.engine import Engine, URL, make_url
 from pydantic import SecretStr
 
+# Each integration database is bound to its own port; a URL must match one pair exactly.
+INTEGRATION_TEST_TARGETS = frozenset(
+    {(5434, "skillbridge_test"), (5435, "skillbridge_rag_test")}
+)
+
 
 def _as_sqlalchemy_url(database_url: SecretStr | URL | None) -> URL:
     if isinstance(database_url, URL):
@@ -71,12 +76,10 @@ def verify_integration_database(database_url: SecretStr | URL) -> URL:
 
     if url.drivername != "postgresql+psycopg":
         raise ValueError("PostgreSQL integration tests require the psycopg driver.")
-    if url.database != "skillbridge_test":
-        raise ValueError("Refusing to use a non-test PostgreSQL database.")
     if url.host != "127.0.0.1":
         raise ValueError("Refusing to use a non-loopback PostgreSQL host.")
-    if url.port != 5434:
-        raise ValueError("PostgreSQL integration tests require port 5434.")
+    if (url.port, url.database) not in INTEGRATION_TEST_TARGETS:
+        raise ValueError("Refusing to use a non-test PostgreSQL database or port.")
     if not url.username or not url.username.strip():
         raise ValueError("A PostgreSQL integration username is required.")
     if not url.password or not url.password.strip():

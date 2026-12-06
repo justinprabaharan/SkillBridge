@@ -11,7 +11,11 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.config import Settings, get_settings
-from app.database import create_database_engine, verify_integration_database
+from app.database import (
+    INTEGRATION_TEST_TARGETS,
+    create_database_engine,
+    verify_integration_database,
+)
 import app.main as api
 from app.persistence import PostgreSQLPersistenceRepository
 
@@ -69,7 +73,7 @@ def postgres_engine(postgres_integration_url: SecretStr) -> Iterator[Engine]:
             database_name = connection.execute(
                 text("SELECT current_database()")
             ).scalar_one()
-        if database_name != "skillbridge_test":
+        if database_name not in {name for _, name in INTEGRATION_TEST_TARGETS}:
             raise RuntimeError(
                 "PostgreSQL integration URL connected to an unexpected database."
             )

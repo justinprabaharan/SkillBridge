@@ -248,6 +248,20 @@ def test_missing_required_field_has_schema_diagnostics() -> None:
     assert exc_info.value.__cause__.errors()[0]["loc"] == ("skills_to_develop",)
 
 
+@pytest.mark.parametrize("location", ["top_level", "requirement"])
+def test_unexpected_fields_are_rejected_not_ignored(location: str) -> None:
+    data = response()
+    if location == "top_level":
+        data["alignment_score"] = 100
+    else:
+        data["requirements"][0]["weight"] = 5
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze(data)
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "schema_validation"
+    assert exc_info.value.__cause__.errors()[0]["type"] == "extra_forbidden"
+
+
 @pytest.mark.parametrize("suffix", [" true", " 12", " ]", ' "other"'])
 def test_extra_json_fragments_are_not_silently_discarded(suffix: str) -> None:
     with pytest.raises(AnalysisOutputError):

@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 import app.main as api
 from app.catalog import PostgreSQLDocumentCatalog
 from app.config import Settings
+from app.database import INTEGRATION_TEST_TARGETS
 from app.embedding_service import (
     EmbeddedChunk,
     EmbeddingOperationError,
@@ -159,7 +160,8 @@ def test_postgres_connection_reports_test_database_and_version(
             text("SELECT current_database(), version()")
         ).one()
 
-    assert database == "skillbridge_test"
+    assert database == postgres_engine.url.database
+    assert database in {name for _, name in INTEGRATION_TEST_TARGETS}
     assert version.startswith("PostgreSQL 17.")
 
 

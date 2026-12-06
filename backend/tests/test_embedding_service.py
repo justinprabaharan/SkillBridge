@@ -233,6 +233,45 @@ def test_provider_failure_does_not_fall_back_to_another_provider() -> None:
     assert fallback_provider.inputs == []
 
 
+def test_query_embedding_returns_validated_vector_with_one_request() -> None:
+    provider = FakeEmbeddingProvider([make_result(0.5)])
+
+    vector = make_service(provider).embed_query("cloud experience")
+
+    assert vector == (0.5,) * 4
+    assert provider.inputs == ["cloud experience"]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        make_result(dimensions=3),
+        make_result(model_id="another-model"),
+        make_result(embedding=(0.1, float("nan"), 0.3, 0.4)),
+        EmbeddingProviderError("Bedrock embedding request was throttled; try again later."),
+    ],
+)
+def test_query_embedding_failures_are_reported_without_the_query(
+    result: EmbeddingResult | Exception,
+) -> None:
+    provider = FakeEmbeddingProvider([result])
+
+    with pytest.raises(EmbeddingOperationError) as exc:
+        make_service(provider).embed_query("confidential question")
+
+    assert exc.value.requests_made == 1
+    assert "confidential question" not in str(exc.value)
+
+
+def test_blank_query_is_rejected_before_provider_call() -> None:
+    provider = FakeEmbeddingProvider([])
+
+    with pytest.raises(EmbeddingInputError):
+        make_service(provider).embed_query("  ")
+
+    assert provider.inputs == []
+
+
 def test_live_embedding_requires_explicit_opt_in_without_creating_aws_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

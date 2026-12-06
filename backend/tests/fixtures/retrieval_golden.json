@@ -1,0 +1,45 @@
+{
+  "description": "Synthetic retrieval cases. Vectors are hand-assigned over four topic axes [backend, cloud, data, people]; they model embedding similarity, not a real embedding model.",
+  "embedding": {"model_id": "synthetic-embedding-v1", "preprocessing_version": "synthetic-v1", "dimensions": 4},
+  "top_k": 3,
+  "documents": [
+    {"id": "resume-a", "owner": "owner-a", "type": "resume", "filename": "resume-a.txt", "chunks": [
+      {"id": "ra-1", "text": "Built production REST APIs with Python and FastAPI for a payments team.", "vector": [1, 0, 0, 0]},
+      {"id": "ra-2", "text": "Deployed services on Amazon Web Services using EC2 and S3.", "vector": [0, 1, 0, 0]},
+      {"id": "ra-3", "text": "Designed relational schemas and tuned PostgreSQL queries.", "vector": [0, 0, 1, 0]},
+      {"id": "ra-4", "text": "Mentored four junior engineers and ran weekly planning sessions.", "vector": [0, 0, 0, 1]},
+      {"id": "ra-5", "text": "Wrote Python scripts for batch jobs that run on AWS.", "vector": [0.7, 0.7, 0, 0]}
+    ]},
+    {"id": "resume-a2", "owner": "owner-a", "type": "resume", "filename": "resume-a2.txt", "chunks": [
+      {"id": "rb-1", "text": "Maintained Kubernetes clusters for internal tooling.", "vector": [0, 0.9, 0.1, 0]},
+      {"id": "rb-2", "text": "Built dashboards for operations reporting.", "vector": [0, 0.1, 0.9, 0]}
+    ]},
+    {"id": "resume-conflict", "owner": "owner-a", "type": "resume", "filename": "resume-conflict.txt", "chunks": [
+      {"id": "rc-1", "text": "Led the platform team of six people for five years.", "vector": [0, 0, 0, 1]},
+      {"id": "rc-2", "text": "Worked as an individual contributor without any direct reports.", "vector": [0, 0, 0.1, 0.9]}
+    ]},
+    {"id": "resume-unindexed", "owner": "owner-a", "type": "resume", "filename": "resume-unindexed.txt", "chunks": [
+      {"id": "ru-1", "text": "Maintained legacy billing systems.", "vector": null}
+    ]},
+    {"id": "resume-versioned", "owner": "owner-a", "type": "resume", "filename": "resume-versioned.txt", "chunks": [
+      {"id": "rv-old", "text": "Used COBOL for batch settlement.", "vector": [0, 0, 1, 0], "current": false},
+      {"id": "rv-new", "text": "Used Rust for settlement services.", "vector": [1, 0, 0, 0]}
+    ]},
+    {"id": "resume-b", "owner": "owner-b", "type": "resume", "filename": "resume-b.txt", "chunks": [
+      {"id": "rx-1", "text": "Built Python APIs with FastAPI.", "vector": [1, 0, 0, 0]}
+    ]}
+  ],
+  "cases": [
+    {"id": "exact-lexical", "category": "exact lexical match", "owner": "owner-a", "document": "resume-a", "query": "PostgreSQL", "query_vector": [0.1, 0.1, 0.8, 0], "relevant": ["ra-3"]},
+    {"id": "semantic-limited-overlap", "category": "semantic match with limited lexical overlap", "owner": "owner-a", "document": "resume-a", "query": "cloud infrastructure", "query_vector": [0, 1, 0, 0], "relevant": ["ra-2"]},
+    {"id": "mixed-lexical-semantic", "category": "mixed lexical and semantic relevance", "owner": "owner-a", "document": "resume-a", "query": "Python deployment on AWS", "query_vector": [0.7, 0.7, 0, 0], "relevant": ["ra-5", "ra-2"]},
+    {"id": "conflicting-evidence", "category": "conflicting document evidence", "owner": "owner-a", "document": "resume-conflict", "query": "team leadership", "query_vector": [0, 0, 0, 1], "relevant": ["rc-1", "rc-2"]},
+    {"id": "multiple-documents", "category": "multiple documents", "owner": "owner-a", "document": "resume-a2", "query": "Kubernetes", "query_vector": [0, 1, 0, 0], "relevant": ["rb-1"], "forbidden": ["ra-2"]},
+    {"id": "irrelevant-query", "category": "irrelevant documents", "owner": "owner-a", "document": "resume-a", "query": "quantum chemistry safety", "query_vector": [0.5, 0.5, 0.5, 0.5], "relevant": [], "note": "No similarity cutoff exists, so the nearest chunks are still returned."},
+    {"id": "unindexed-document", "category": "insufficient evidence without embeddings (degraded, so not reported as insufficient)", "owner": "owner-a", "document": "resume-unindexed", "query": "cloud migration", "query_vector": [0, 1, 0, 0], "relevant": []},
+    {"id": "owner-isolation", "category": "owner isolation", "owner": "owner-a", "document": "resume-b", "query": "FastAPI", "query_vector": [1, 0, 0, 0], "relevant": [], "expect_insufficient": true},
+    {"id": "stale-version", "category": "stale document version", "owner": "owner-a", "document": "resume-versioned", "query": "COBOL", "query_vector": [0, 0, 1, 0], "relevant": [], "forbidden": ["rv-old"]},
+    {"id": "duplicate-candidate", "category": "duplicate chunks and source attribution", "owner": "owner-a", "document": "resume-a", "query": "Python FastAPI APIs", "query_vector": [1, 0, 0, 0], "relevant": ["ra-1"]},
+    {"id": "rare-identifier-diffuse-embedding", "category": "exact lexical match with a misleading embedding", "owner": "owner-a", "document": "resume-a", "query": "FastAPI", "query_vector": [0.3, 0.3, 0.3, 0.45], "relevant": ["ra-1"]}
+  ]
+}

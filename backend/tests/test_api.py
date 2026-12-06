@@ -18,6 +18,13 @@ from app.config import Settings
 from app.analysis import AnalysisOutputError
 from app.providers import BedrockProvider, GenerationResult, MockProvider, ProviderError
 from app.catalog import InMemoryDocumentCatalog
+from app.embedding_service import EmbeddingOperationError
+from app.retrieval import (
+    INSUFFICIENT_EVIDENCE_ANSWER,
+    HybridRetriever,
+    VectorHit,
+    VectorSearchResult,
+)
 
 
 @pytest.fixture
@@ -1496,3 +1503,158 @@ def test_chat_rejects_tool_use_or_unexpected_content_blocks(
         assert response.json()["answer"] == text
     else:
         assert "answer" not in response.json()
+
+
+class VectorStubCatalog:
+    """Delegates BM25 to the in-memory catalog and ranks every chunk as a vector hit."""
+
+    def __init__(self, catalog: InMemoryDocumentCatalog, *, vector_hits: bool = True, unembedded: int = 0) -> None:
+        self.catalog = catalog
+        self.vector_hits = vector_hits
+        self.unembedded = unembedded
+
+    def search(self, *args: object, **kwargs: object) -> list:
+        return self.catalog.search(*args, **kwargs)  # type: ignore[arg-type]
+
+    def vector_search(self, query_vector, *, owner_id, document_id=None, **kwargs):
+        document = self.catalog.get_document(owner_id, document_id)
+        chunks = document.chunks if document and self.vector_hits else []
+        hits = tuple(VectorHit(chunk, 0.1 * rank) for rank, chunk in enumerate(chunks, 1))
+        return VectorSearchResult(hits, self.unembedded)
+
+
+class StubQueryEmbedder:
+    model_id = "stub-model"
+    preprocessing_version = "stub-v1"
+    dimensions = 2
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    def embed_query(self, query: str) -> tuple[float, ...]:
+        if self.fail:
+            raise EmbeddingOperationError(
+                "failed", operation_id="op", requests_made=1, input_tokens=0
+            )
+        return (1.0, 0.0)
+
+
+def use_hybrid_retriever(
+    monkeypatch: pytest.MonkeyPatch, *, vector_hits: bool = True, unembedded: int = 0, fail: bool = False
+) -> None:
+    catalog = api.app.dependency_overrides[api.get_catalog]()
+    retriever = HybridRetriever(
+        VectorStubCatalog(catalog, vector_hits=vector_hits, unembedded=unembedded),
+        StubQueryEmbedder(fail),
+    )
+    overrides = api.app.dependency_overrides.copy()
+    overrides[api.get_retriever] = lambda: retriever
+    monkeypatch.setattr(api.app, "dependency_overrides", overrides)
+
+
+def hybrid_chat(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, question: str
+):
+    resume = upload(client, "/api/documents/resume", "owner", "Deployed on Amazon Web Services")
+    job = upload(client, "/api/documents/jobs", "owner", "Role needs cloud skills")
+    analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": job["id"], "question": question, "analysis": analysis,
+    })
+    return resume, response
+
+
+def test_hybrid_chat_sends_vector_evidence_and_reports_retrieval_summary(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_hybrid_retriever(monkeypatch)
+    prompts: list[str] = []
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            prompts.append(user_prompt)
+            return GenerationResult("Grounded answer.", stop_reason="end_turn")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    resume, response = hybrid_chat(client, monkeypatch, "cloud infrastructure")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert resume["id"] in {item["document_id"] for item in body["evidence"]}
+    assert json.loads(prompts[0])["retrieved_evidence"] == body["evidence"]
+    assert body["retrieval"] == {
+        "mode": "hybrid", "lexical_candidates": 1, "vector_candidates": 2,
+        "unembedded_chunks": 0, "degraded": False, "insufficient_evidence": False,
+    }
+
+
+def test_hybrid_chat_without_evidence_answers_insufficient_without_calling_provider(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_hybrid_retriever(monkeypatch, vector_hits=False)
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            pytest.fail("Insufficient evidence must not reach the provider.")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    _, response = hybrid_chat(client, monkeypatch, "Kubernetes")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] == INSUFFICIENT_EVIDENCE_ANSWER
+    assert body["evidence"] == []
+    assert body["retrieval"]["insufficient_evidence"] is True
+    assert body["retrieval"]["degraded"] is False
+
+
+def test_hybrid_chat_with_unembedded_chunks_does_not_report_insufficient_evidence(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_hybrid_retriever(monkeypatch, vector_hits=False, unembedded=2)
+    _, response = hybrid_chat(client, monkeypatch, "Kubernetes")
+
+    assert response.status_code == 200
+    assert response.json()["answer"] != INSUFFICIENT_EVIDENCE_ANSWER
+    assert response.json()["retrieval"]["degraded"] is True
+    assert response.json()["retrieval"]["insufficient_evidence"] is False
+
+
+def test_hybrid_chat_returns_503_when_query_embedding_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_hybrid_retriever(monkeypatch, fail=True)
+
+    class Provider:
+        def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+            pytest.fail("Chat must not call the provider without retrieval.")
+
+    monkeypatch.setattr(api, "provider", Provider())
+    _, response = hybrid_chat(client, monkeypatch, "cloud infrastructure")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Retrieval is unavailable."}
+
+
+@pytest.mark.parametrize("failure", [None, EmbeddingOperationError(
+    "failed", operation_id="op", requests_made=1, input_tokens=0
+)])
+def test_upload_indexes_chunks_and_survives_embedding_failure(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, failure: Exception | None,
+) -> None:
+    calls: list[tuple[str, str, int]] = []
+
+    class Indexer:
+        def process_embeddings(self, owner_id: str, version_id: str, chunks: list) -> None:
+            calls.append((owner_id, version_id, len(chunks)))
+            if failure is not None:
+                raise failure
+
+    overrides = api.app.dependency_overrides.copy()
+    overrides[api.get_indexer] = lambda: Indexer()
+    monkeypatch.setattr(api.app, "dependency_overrides", overrides)
+
+    document = upload(client, "/api/documents/resume", "owner", "Python developer")
+
+    assert len(document["chunks"]) == 1
+    assert calls[0][0] == "owner" and calls[0][2] == 1

@@ -790,6 +790,12 @@ def test_integration_database_accepts_isolated_test_port() -> None:
     assert verify_integration_database(url) == url
 
 
+def test_integration_database_accepts_dedicated_rag_database() -> None:
+    url = make_integration_url(port=5435, database="skillbridge_rag_test")
+
+    assert verify_integration_database(url) == url
+
+
 def test_integration_database_accepts_only_the_required_loopback_host() -> None:
     url = make_integration_url(host="127.0.0.1")
 
@@ -807,6 +813,8 @@ def test_integration_database_accepts_only_the_required_loopback_host() -> None:
         make_integration_url(port=5432),
         make_integration_url(port=5433),
         make_integration_url(port=5435),
+        make_integration_url(port=5434, database="skillbridge_rag_test"),
+        make_integration_url(port=5435, database="skillbridge_test"),
         make_integration_url(username=""),
         make_integration_url(password=""),
         make_integration_url(query={"sslmode": "require"}),
