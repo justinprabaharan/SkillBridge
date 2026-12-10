@@ -40,7 +40,7 @@ from app.models import DocumentType  # noqa: E402
 from app.providers import BedrockProvider, GenerationResult, ProviderError  # noqa: E402
 
 REQUEST_CEILING = 20
-PLANNED_CHAT_QUESTIONS = 4
+PLANNED_CHAT_QUESTIONS = 5
 PILOT_REGION = "ap-southeast-2"
 PILOT_MODEL_ID = "amazon.nova-lite-v1:0"
 PILOT_EMBEDDING_MODEL_ID = "amazon.titan-embed-text-v2:0"
@@ -66,17 +66,56 @@ Python and FastAPI experience building production APIs.
 Cloud infrastructure experience on a major cloud provider.
 Kubernetes experience is preferred.
 """
+SEMANTIC_QUESTION = "Does the candidate have cloud infrastructure experience?"
 QUESTIONS = (
     ("grounded_relevant", "Which cloud services are named in the resume?"),
+    # The same question runs twice so repeat retrieval compares identical inputs.
+    ("semantic_paraphrase", SEMANTIC_QUESTION),
     ("insufficient_evidence", "Does the candidate have quantum chemistry experience?"),
     ("source_attribution", "Which resume passage shows FastAPI experience?"),
-    ("repeat_stability", "Does the candidate have cloud infrastructure experience?"),
+    ("repeat_stability", SEMANTIC_QUESTION),
 )
-NOT_EVIDENCED = re.compile(
-    r"not (?:evidenced|mentioned|found|stated)|no evidence|does not "
-    r"(?:mention|contain|provide|show|support)|insufficient|uncertain",
+ABSTENTION_LANGUAGE = re.compile(
+    r"not (?:evidenced|mentioned|found|stated|supported)"
+    r"|no evidence|no sufficiently relevant evidence"
+    r"|could not be verified as relevant|cannot answer reliably"
+    r"|does not (?:mention|contain|provide|show|support)"
+    r"|insufficient|uncertain",
     re.IGNORECASE,
 )
+
+
+def is_abstention(result: dict[str, Any]) -> bool:
+    """Prefer structured retrieval state; use wording only as a fallback."""
+    if result.get("status", 200) != 200:
+        return False
+    retrieval = result.get("retrieval")
+    if isinstance(retrieval, dict):
+        if retrieval.get("insufficient_evidence") is True:
+            return True
+        if retrieval.get("relevance_status") in {"none", "uncertain"}:
+            return True
+    if not result.get("cited_chunk_ids"):
+        return True
+    return bool(ABSTENTION_LANGUAGE.search(result.get("answer") or ""))
+
+
+def retrieval_signature(result: dict[str, Any]) -> tuple[Any, ...]:
+    """Identities and ranking inputs that must survive a repeated retrieval."""
+    retrieval = result.get("retrieval") or {}
+    return (
+        result.get("status"),
+        tuple(result.get("evidence_chunk_ids") or ()),
+        tuple(
+            (item.get("document_id"), item.get("chunk_id"))
+            for item in result.get("evidence") or ()
+        ),
+        retrieval.get("lexical_candidates"),
+        retrieval.get("vector_candidates"),
+        retrieval.get("unembedded_chunks"),
+        retrieval.get("relevance_status"),
+        retrieval.get("insufficient_evidence"),
+    )
 
 
 class BudgetExhausted(ProviderError, EmbeddingProviderError):
@@ -277,6 +316,10 @@ def run(ledger: RequestLedger, settings: Settings) -> dict[str, Any]:
                             "status": chat.status_code,
                             "answer": body.get("answer"),
                             "evidence_chunk_ids": [item["chunk_id"] for item in body.get("evidence", [])],
+                            "evidence": [
+                                {"document_id": item["document_id"], "chunk_id": item["chunk_id"]}
+                                for item in body.get("evidence", [])
+                            ],
                             "cited_chunk_ids": body.get("cited_chunk_ids", []),
                             "evidence_text": [item["quote"] for item in body.get("evidence", [])],
                             "retrieval": body.get("retrieval"),
@@ -301,6 +344,7 @@ def run(ledger: RequestLedger, settings: Settings) -> dict[str, Any]:
 def summarize(ledger: RequestLedger, results: dict[str, Any]) -> dict[str, Any]:
     questions = results.get("questions", {})
     first = questions.get("grounded_relevant", {})
+    semantic = questions.get("semantic_paraphrase", {})
     repeat = questions.get("repeat_stability", {})
     insufficient = questions.get("insufficient_evidence", {})
     attribution = questions.get("source_attribution", {})
@@ -341,9 +385,24 @@ def summarize(ledger: RequestLedger, results: dict[str, Any]) -> dict[str, Any]:
                 and any("FastAPI" in text_ for text_ in attribution.get("evidence_text", []))
                 and has_valid_citations(attribution)
             ),
-            "insufficient_answer_states_not_evidenced": bool(NOT_EVIDENCED.search(insufficient.get("answer") or "")),
+            "semantic_paraphrase_evidence_retrieved": bool(
+                semantic.get("status") == 200
+                and semantic.get("evidence_chunk_ids")
+                and (semantic.get("retrieval") or {}).get("relevance_status") == "relevant"
+            ),
+            "insufficient_answer_states_not_evidenced": is_abstention(insufficient),
+            # Identical retrieval is meaningful even when both runs correctly
+            # abstain; generation wording is compared separately below.
             "repeat_retrieval_identical": bool(
-                first.get("evidence_chunk_ids") and first.get("evidence_chunk_ids") == repeat.get("evidence_chunk_ids")
+                semantic.get("status") == 200
+                and repeat.get("status") == 200
+                and semantic.get("retrieval") is not None
+                and retrieval_signature(semantic) == retrieval_signature(repeat)
+            ),
+            # Generation variability is reported separately from retrieval stability.
+            "repeat_generation_identical": bool(
+                semantic.get("answer") == repeat.get("answer")
+                and semantic.get("cited_chunk_ids") == repeat.get("cited_chunk_ids")
             ),
             "relevant_answer_citations_valid": bool(
                 first.get("status") == 200 and has_valid_citations(first)

@@ -7,9 +7,12 @@ import app.main as api
 from app.embeddings import EmbeddingResult, TitanTextEmbeddingsV2Provider
 from app.providers import BedrockProvider, GenerationResult
 from scripts.run_rag_pilot import (
+    QUESTIONS,
     RequestLedger,
     estimate_cost,
+    is_abstention,
     pilot_environment,
+    retrieval_signature,
     summarize,
 )
 
@@ -239,3 +242,126 @@ def test_provider_calls_after_pilot_are_not_recorded_in_pilot_ledger(
     BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
 
     assert len(ledger.entries) == 1
+
+
+def test_pilot_abstention_prefers_structured_retrieval_state() -> None:
+    assert is_abstention(
+        {
+            "status": 200,
+            "answer": "A confident answer.",
+            "retrieval": {"insufficient_evidence": True},
+            "cited_chunk_ids": ["chunk"],
+        }
+    )
+    assert is_abstention(
+        {
+            "status": 200,
+            "answer": "A confident answer.",
+            "retrieval": {"relevance_status": "uncertain"},
+            "cited_chunk_ids": ["chunk"],
+        }
+    )
+    assert not is_abstention(
+        {
+            "status": 200,
+            "answer": "A grounded answer.",
+            "retrieval": {"relevance_status": "relevant", "insufficient_evidence": False},
+            "cited_chunk_ids": ["chunk"],
+        }
+    )
+
+
+def test_pilot_abstention_recognizes_validated_abstention_wording() -> None:
+    for answer in (
+        "Retrieved passages could not be verified as relevant, so I cannot answer reliably.",
+        "One passage cannot answer reliably for this question.",
+    ):
+        assert is_abstention({"status": 200, "answer": answer}) is True
+
+
+def test_pilot_repeat_stability_uses_the_same_question_twice() -> None:
+    questions = dict(QUESTIONS)
+
+    assert questions["repeat_stability"] == questions["semantic_paraphrase"]
+
+
+def test_pilot_repeat_retrieval_compares_identities_not_generation_wording() -> None:
+    semantic = {
+        "status": 200,
+        "answer": "First wording.",
+        "evidence_chunk_ids": ["resume-chunk"],
+        "cited_chunk_ids": ["resume-chunk"],
+        "evidence": [{"document_id": "resume", "chunk_id": "resume-chunk"}],
+        "retrieval": {
+            "lexical_candidates": 0,
+            "vector_candidates": 1,
+            "unembedded_chunks": 0,
+            "relevance_status": "relevant",
+            "insufficient_evidence": False,
+        },
+    }
+    repeat = {
+        **semantic,
+        "answer": "Second wording.",
+        "cited_chunk_ids": ["resume-chunk"],
+    }
+    report = summarize(
+        RequestLedger(1), {"questions": {"semantic_paraphrase": semantic, "repeat_stability": repeat}}
+    )
+
+    assert retrieval_signature(semantic) == retrieval_signature(repeat)
+    assert report["checks"]["repeat_retrieval_identical"] is True
+    assert report["checks"]["repeat_generation_identical"] is False
+
+
+def test_pilot_repeat_retrieval_is_stable_when_both_runs_abstain() -> None:
+    empty = {
+        "status": 200,
+        "answer": "No sufficiently relevant evidence was found.",
+        "evidence_chunk_ids": [],
+        "cited_chunk_ids": [],
+        "evidence": [],
+        "retrieval": {
+            "lexical_candidates": 0,
+            "vector_candidates": 0,
+            "unembedded_chunks": 0,
+            "relevance_status": "none",
+            "insufficient_evidence": True,
+        },
+    }
+    report = summarize(
+        RequestLedger(1),
+        {"questions": {"semantic_paraphrase": empty, "repeat_stability": dict(empty)}},
+    )
+
+    assert report["checks"]["repeat_retrieval_identical"] is True
+
+
+def test_pilot_repeat_retrieval_detects_ranking_change() -> None:
+    base = {
+        "status": 200,
+        "evidence_chunk_ids": ["a", "b"],
+        "cited_chunk_ids": [],
+        "evidence": [
+            {"document_id": "resume", "chunk_id": "a"},
+            {"document_id": "resume", "chunk_id": "b"},
+        ],
+        "retrieval": {
+            "lexical_candidates": 0,
+            "vector_candidates": 2,
+            "unembedded_chunks": 0,
+            "relevance_status": "relevant",
+            "insufficient_evidence": False,
+        },
+    }
+    changed = {
+        **base,
+        "evidence_chunk_ids": ["b", "a"],
+        "evidence": list(reversed(base["evidence"])),
+    }
+    report = summarize(
+        RequestLedger(1),
+        {"questions": {"semantic_paraphrase": base, "repeat_stability": changed}},
+    )
+
+    assert report["checks"]["repeat_retrieval_identical"] is False

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -278,6 +279,9 @@ def test_hybrid_retrieval_fuses_bm25_and_vector_candidates_from_postgresql(
         "Kubernetes operator development",
         "Deployed services on Amazon Web Services",
     ]
+    # The AWS chunk is a strong vector-only candidate (cosine distance 0.0);
+    # D-1 requires such candidates to remain eligible evidence even though BM25
+    # did not return them.  The orthogonal mentoring chunk is too far away.
     assert result.summary is not None
     assert result.summary.lexical_candidates == 1
     assert result.summary.vector_candidates == 3
@@ -422,7 +426,30 @@ def run_hybrid_chat(
     class Llm:
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             prompts.append(user_prompt)
-            return GenerationResult("Grounded answer.", stop_reason="end_turn")
+            payload = json.loads(user_prompt)
+            evidence = payload["retrieved_evidence"]
+            if not evidence:
+                return GenerationResult(
+                    json.dumps({"insufficient_evidence": True, "claims": []}),
+                    stop_reason="end_turn",
+                )
+            first = evidence[0]
+            return GenerationResult(
+                json.dumps(
+                    {
+                        "insufficient_evidence": False,
+                        "claims": [
+                            {
+                                "text": "Grounded answer.",
+                                "source": first["document"],
+                                "anchor": first["quote"],
+                                "source_chunk_ids": [first["chunk_id"]],
+                            }
+                        ],
+                    }
+                ),
+                stop_reason="end_turn",
+            )
 
     headers = {"X-Development-User": owner}
     application = api.create_app()
@@ -472,7 +499,7 @@ def test_upload_indexing_and_hybrid_chat_use_postgresql_end_to_end(
     provider = KeywordEmbeddingProvider()
     owner = new_owner(owners)
 
-    resume, body, prompts = run_hybrid_chat(
+    _, body, prompts = run_hybrid_chat(
         monkeypatch, postgres_integration_url, provider, owner
     )
 
@@ -487,12 +514,37 @@ def test_upload_indexing_and_hybrid_chat_use_postgresql_end_to_end(
             {"owner": owner},
         ).scalar_one()
     assert stored == 2
-    assert resume["id"] in {item["document_id"] for item in body["evidence"]}
+    # The resume chunk is a vector-only candidate.  Its cosine distance is below
+    # the provisional relevance ceiling, so it may become evidence alongside the
+    # job's lexical match.  A candidate-focused question would filter the job
+    # chunk out; this general question keeps both selected documents.
+    assert [item["filename"] for item in body["evidence"]] == ["resume.txt", "job.txt"]
     assert body["answer"] == "Grounded answer."
     assert body["retrieval"]["vector_candidates"] == 2
     assert body["retrieval"]["degraded"] is False
     assert provider.requests == 3
     assert "retrieved_evidence" in prompts[0]
+
+
+def test_hybrid_chat_never_exposes_another_owners_documents(
+    monkeypatch: pytest.MonkeyPatch,
+    postgres_integration_url: SecretStr,
+    owners: list[str],
+) -> None:
+    provider = KeywordEmbeddingProvider()
+
+    _, first, _ = run_hybrid_chat(
+        monkeypatch, postgres_integration_url, provider, new_owner(owners)
+    )
+    _, second, _ = run_hybrid_chat(
+        monkeypatch, postgres_integration_url, provider, new_owner(owners)
+    )
+
+    first_documents = {item["document_id"] for item in first["evidence"]}
+    second_documents = {item["document_id"] for item in second["evidence"]}
+    assert first_documents
+    assert second_documents
+    assert first_documents.isdisjoint(second_documents)
 
 
 def test_hybrid_chat_reports_degraded_retrieval_when_document_embedding_failed(

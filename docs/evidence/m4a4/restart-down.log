@@ -1,0 +1,5 @@
+PASS DOWN browser still shows the pre-restart documents
+DOWN_ALERT Cannot reach the backend. Check that it is running and that the API URL and CORS settings are correct, then retry.
+PASS DOWN failing action shows a clear recoverable message
+PASS DOWN no result is presented as available while the backend is down
+RESTART_RESULT[down] ALL CHECKS PASSED

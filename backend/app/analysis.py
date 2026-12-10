@@ -853,16 +853,34 @@ def analyze_documents(
                 raise AnalysisOutputError(
                     diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
                 ) from ValueError("Evidence chunk is unknown or not in the selected resume.")
-            if (
-                type(reference.start_offset) is not int
-                or type(reference.end_offset) is not int
-                or reference.start_offset < 0
-                or reference.end_offset <= reference.start_offset
-                or reference.end_offset > len(chunk.text)
-            ):
-                raise AnalysisOutputError(
-                    diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
-                ) from ValueError("Evidence offsets are invalid.")
+            offsets_valid = (
+                type(reference.start_offset) is int
+                and type(reference.end_offset) is int
+                and 0 <= reference.start_offset < reference.end_offset
+                and reference.end_offset <= len(chunk.text)
+            )
+            quote = item.evidence if isinstance(item.evidence, str) else None
+            quote_start = chunk.text.find(quote) if quote else -1
+            # Some models return document-global offsets although the prompt asks for
+            # chunk-local ones. When the verbatim quote occurs exactly once in the
+            # cited chunk, derive the offsets from it instead of rejecting valid,
+            # grounded evidence that points at the wrong coordinate system.
+            quote_is_unambiguous = (
+                quote is not None
+                and quote_start >= 0
+                and chunk.text.find(quote, quote_start + 1) < 0
+            )
+            if not offsets_valid:
+                if quote is None or not quote_is_unambiguous:
+                    raise AnalysisOutputError(
+                        diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
+                    ) from ValueError("Evidence offsets are invalid.")
+                reference = reference.model_copy(
+                    update={
+                        "start_offset": quote_start,
+                        "end_offset": quote_start + len(quote),
+                    }
+                )
             expected_type = "direct" if item.classification == "full" else "partial"
             if reference.evidence_type not in (None, expected_type):
                 raise AnalysisOutputError(

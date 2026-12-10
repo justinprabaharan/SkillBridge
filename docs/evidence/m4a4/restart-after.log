@@ -1,0 +1,9 @@
+AFTER_RELOAD_STATE {"listCount":0,"jobOptions":["Select a document"],"resumeOptions":["Select a document"],"notice":"No documents are loaded. This local demo keeps documents, analyses, and chat state in backend process memory, so they are lost when the backend restarts. If you just restarted it, this empty list is expected: upload the three synthetic files again.","results":0,"chat":0,"alerts":0}
+PASS AFTER reload shows an empty document list
+PASS AFTER no stale document options remain
+PASS AFTER empty state explains that memory-mode state was lost
+PASS AFTER no stale analysis or chat is presented
+PASS AFTER re-upload after restart succeeds
+PASS AFTER re-uploaded documents are selected automatically
+PASS AFTER a subsequent analysis works after recovery
+RESTART_RESULT[after] ALL CHECKS PASSED

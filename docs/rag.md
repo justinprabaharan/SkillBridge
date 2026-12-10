@@ -10,13 +10,13 @@ Chat retrieves evidence from the two selected documents and sends it to the LLM 
 | Query embedding (`embed_query`) | Implemented, offline tested |
 | Upload-time chunk embedding and persistence | Implemented, offline and PostgreSQL integration tested |
 | pgvector cosine search in SQL | Implemented, PostgreSQL integration tested |
-| Hybrid fusion (RRF) and lexical evidence gate | Implemented, offline and PostgreSQL integration tested |
+| Hybrid fusion (RRF) and vector-only relevance gate | Implemented, offline and PostgreSQL integration tested |
 | Structured chat output and source-ID validation | Implemented, offline tested |
 | Indexing status and owner-scoped retry API | Implemented, offline tested |
-| Live Titan embeddings and live grounded chat | Pilot runner implemented; **not run** (the AWS session had expired) |
+| Live Titan embeddings and live grounded chat | Live verified 2026-12-10 after the D-1/D-2 fixes (bounded synthetic pilot) |
 | ANN index (HNSW/IVFFlat) | Deferred |
 | Embedding backfill and re-embedding after a model change | Deferred |
-| Calibrated vector-only relevance threshold | Deferred; vector-only candidates abstain |
+| Calibrated vector-only relevance threshold | Calibrated to 0.75 from live Titan distances; recorded in `docs/evidence/vector-threshold-calibration.json` |
 | Production readiness | Not claimed |
 
 ## Embedding contract
@@ -43,9 +43,24 @@ For each selected document, per question:
 2. Take up to 10 BM25 candidates, skipped when the question has no searchable terms (BM25 would otherwise return unranked leading chunks).
 3. Take the 10 nearest chunks by cosine distance.
 4. Fuse with Reciprocal Rank Fusion: `score = sum(1 / (60 + rank))` over the lists that contain the chunk. A chunk found by both lists appears once.
-5. Sort by score, then chunk sequence, then chunk id. Only chunks also returned by BM25 may become answer evidence; vector-only candidates are excluded until relevance is calibrated. Keep the top 3 eligible chunks per document.
+5. A chunk returned by BM25 is always eligible. A vector-only chunk is eligible only when its cosine distance is below the calibrated `VECTOR_ONLY_DISTANCE_CEILING` of 0.75 (cosine similarity above 0.25) and it is finite. This removes the old requirement that a vector result also appear in the lexical candidate set.
+6. Sort by score, then prefer lexically supported chunks on exact ties, then chunk sequence, then chunk id. Keep the top 3 eligible chunks per document.
 
-RRF needs no score calibration between BM25 scores and distances, and it is deterministic. The constant 60 is the value from the original RRF paper; it has not been tuned on this project's data. Vector candidates can re-rank lexically supported chunks but cannot independently reach generation.
+RRF needs no score calibration between BM25 scores and distances, and it is deterministic. The constant 60 is the value from the original RRF paper; it has not been tuned on this project's data. The vector-only ceiling was calibrated on 2026-12-10 with 20 live Titan Text Embeddings V2 requests over a fixed synthetic corpus and question set (`docs/evidence/vector-threshold-calibration.json`). Supporting paraphrases measured 0.237-0.794, unrelated passages had a median distance of 0.876, and the live pilot's supporting resume chunk measured 0.713. The chosen 0.75 ceiling admitted that chunk while staying below the next unrelated cluster (0.830); non-supporting pairs passed at about 8%. The ceiling restores semantic-only recall, but a distance still cannot prove that a chunk supports a particular answer.
+
+## Evidence selection and focus filtering
+
+After retrieval, `backend/app/completeness.py` classifies the question and may add deterministic full-document matches for job, candidate, or comparison questions. A candidate-experience question may only return resume chunks. A job-requirement question may only return job chunks. A comparison may return both, with each side searched only for the terms attributed to it. The selected job and owner bound every path; other jobs and other owners are never searched or added.
+
+## Final retrieval metadata
+
+The retrieval summary is finalized after focus filtering and augmentation, from the evidence list that actually reaches generation or abstention. Candidate counts and the degraded flag describe retrieval as observed. `relevance_status` and `insufficient_evidence` describe the final evidence:
+
+- `relevant` and `insufficient_evidence=false` when final evidence is non-empty.
+- `uncertain` and `insufficient_evidence=false` when final evidence is empty but candidates existed or chunks lacked embeddings.
+- `none` and `insufficient_evidence=true` only when retrieval found no candidate and no embedding gap.
+
+An empty final evidence list never keeps a stale `relevant` status. The API abstains without calling the generation provider for `uncertain` and `none`.
 
 ## Ownership and versions
 
@@ -61,7 +76,7 @@ Both retrieval paths read only active documents' current versions for the reques
  "relevance_status": "relevant"}
 ```
 
-`relevance_status` is `relevant` when lexical evidence exists, `uncertain` when only vector results or unembedded chunks might be relevant, and `none` when no candidate or embedding gap exists. `insufficient_evidence` is true only for `none`. The API abstains without calling the generation provider for both `uncertain` and `none`; only `relevant` evidence is passed to generation. With `RETRIEVAL_MODE=lexical` the response has `"retrieval": null`.
+`relevance_status` is `relevant` when the final evidence list is non-empty, `uncertain` when it is empty but candidates or unembedded chunks might be relevant, and `none` when no candidate or embedding gap exists. `insufficient_evidence` is true only for `none`. The summary is recalculated after focus filtering and augmentation, so it cannot report `relevant` for an empty final evidence list. The API abstains without calling the generation provider for both `uncertain` and `none`; only `relevant` evidence is passed to generation. With `RETRIEVAL_MODE=lexical` the response has `"retrieval": null`.
 
 Chat and analysis prompts are centralized and versioned in `backend/app/prompts.py`. Chat output must match a strict Pydantic schema; every claim cites retrieved chunk IDs, and the service rejects citations that are not in the retrieved evidence. The system prompt labels excerpts and the question as untrusted data and forbids following instructions inside retrieved passages. The excerpts are passed as a JSON field separate from the instructions. IDs are checked for membership; this does not prove a claim is semantically entailed by its source.
 
@@ -79,6 +94,9 @@ Offline (from `backend`; no network):
 python -m pytest
 python -m ruff check .
 python -m scripts.evaluate_retrieval
+# Plan only; add --execute-live --confirmation I_APPROVE_BOUNDED_TITAN_CALIBRATION
+# for 20 paid Titan requests over the fixed synthetic calibration set.
+python -m scripts.calibrate_vector_threshold
 ```
 
 PostgreSQL integration. Start a disposable pgvector container bound to loopback, then point the tests at it. The test guard accepts only `127.0.0.1:5434/skillbridge_test` and `127.0.0.1:5435/skillbridge_rag_test`.
@@ -108,7 +126,7 @@ The tests create data under unique owner ids and delete only those rows. The mig
 
 ## Live Bedrock pilot
 
-`backend/scripts/run_rag_pilot.py` runs one synthetic resume and job through upload, embedding, analysis and four chat questions against the dedicated database. It plans 13 requests (4 chunk embeddings, 1 analysis, 4 query embeddings, 4 chat calls) under a hard ceiling of 20. A ledger counts every request, including failures, before it is made. Each provider uses one SDK attempt. It is a dry run unless `--execute-live` is passed, accepts only the 5435 database, and uses `amazon.nova-lite-v1:0` and `amazon.titan-embed-text-v2:0` in `ap-southeast-2`. Live execution is enabled only inside that process; the application default stays `LLM_PROVIDER=mock`. The run scopes shared settings, the provider and the provider instrumentation to that run and restores them on success or failure, so repeated runs do not stack ledger wrappers.
+`backend/scripts/run_rag_pilot.py` runs one synthetic resume and job through upload, embedding, analysis and five chat questions against the dedicated database; the semantic paraphrase runs twice with identical inputs to measure retrieval stability. It plans 15 requests (4 chunk embeddings, 1 analysis, 5 query embeddings, 5 chat calls) under a hard ceiling of 20. A ledger counts every request, including failures, before it is made. Each provider uses one SDK attempt. It is a dry run unless `--execute-live` is passed, accepts only the 5435 database, and uses `amazon.nova-lite-v1:0` and `amazon.titan-embed-text-v2:0` in `ap-southeast-2`. Live execution is enabled only inside that process; the application default stays `LLM_PROVIDER=mock`. The run scopes shared settings, the provider and the provider instrumentation to that run and restores them on success or failure, so repeated runs do not stack ledger wrappers.
 
 ```text
 python -m scripts.run_rag_pilot --execute-live --ledger pilot-ledger.json
@@ -116,7 +134,7 @@ python -m scripts.run_rag_pilot --execute-live --ledger pilot-ledger.json
 
 Pricing assumptions: Nova Lite US$0.063 per million input tokens and US$0.252 per million output tokens (as recorded in [evaluation.md](evaluation.md)); Titan Text Embeddings V2 about US$0.02 per million input tokens (public list price, not re-verified). The report estimates cost from observed token counts and marks usage incomplete when a request fails or token counts are missing; it does not treat unknown usage as zero.
 
-Status: the pilot was **not run** because the `skillbridge-dev` AWS session had expired and could not be renewed non-interactively. No live Bedrock request was made in this milestone.
+Status: a live run on 2026-12-10 reproduced D-1 (semantic paraphrase false negative) and D-2 (stale retrieval metadata). After the fixes, a second bounded live run on 2026-12-10 passed structured analysis, grounded retrieval, the semantic paraphrase, source attribution, abstention, and identical repeat retrieval (14 successful requests, 0 failures, estimated US$0.00103). The full ledger is `docs/evidence/rag-pilot-ledger.json`.
 
 ## Evaluation
 
@@ -124,10 +142,10 @@ See [evaluation.md](evaluation.md) for the retrieval and structured-chat dataset
 
 ## Known limitations
 
-- Vector-only results are withheld until a relevance threshold is calibrated; this can reduce recall for semantic-only questions.
-- Lexical overlap can still be irrelevant to the asked claim. The offline set includes an unsupported employment question that exposes an AWS passage based on "Amazon"; the evidence exposure rate is a retrieval proxy, not a measured model false-answer rate.
+- The vector-only relevance ceiling is calibrated only on a small synthetic set. It can still admit a semantically similar passage that does not support the asked claim (the calibration's AWS-certification hard negative at 0.582 passes a 0.75 ceiling), and it can still miss a relevant paraphrase whose distance exceeds 0.75.
+- Lexical overlap can still be irrelevant to the asked claim. The offline set includes an unsupported employment question that exposes AWS passages based on "Amazon"; the evidence exposure rate is a retrieval proxy, not a measured model false-answer rate.
 - Documents that fail to embed can be retried individually; there is no batch backfill or re-embedding job.
 - Embedding is synchronous with upload and costs one request per chunk.
 - Analyses and version counters remain process-local.
 - The retrieval evaluation uses hand-assigned vectors and measures fusion behaviour, not real embedding quality.
-- Live Bedrock embeddings, grounded chat quality and the structured-output fixes are not verified live.
+- Live Bedrock embeddings and one bounded grounded-chat pilot are verified with synthetic text; broader chat quality and other models/regions are not.

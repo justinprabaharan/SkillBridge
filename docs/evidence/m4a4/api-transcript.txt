@@ -1,0 +1,19 @@
+T0 API transcript - mock provider, memory store, lexical retrieval
+Health: (200, {'status': 'ok', 'environment': 'development'})
+Ready: (200, {'status': 'ready', 'environment': 'development'})
+Upload sample-resume.txt: HTTP 200 type=resume chunks=7 indexing={"status": "not_requested", "expected_chunks": 7, "indexed_chunks": 0, "retryable": false}
+Upload sample-job.txt: HTTP 200 type=job chunks=6 indexing={"status": "not_requested", "expected_chunks": 6, "indexed_chunks": 0, "retryable": false}
+Upload sample-job-2.txt: HTTP 200 type=job chunks=3 indexing={"status": "not_requested", "expected_chunks": 3, "indexed_chunks": 0, "retryable": false}
+Indexing status: HTTP 200 {"status": "not_requested", "expected_chunks": 6, "indexed_chunks": 0, "retryable": false}
+Indexing retry: HTTP 409 {"detail": "Embedding indexing is not enabled."}
+Document list: HTTP 200 count=5 ids_match=False
+Analysis job1: HTTP 200 {"mode": "mock", "alignment_score": null, "job_id": "024e394c-11cd-4904-91da-0c421861669a", "requirements": [{"skill": "Angular 16 or later", "normalized_skill": "angular 16 or later", "importance": "required", "description": "Angular 16 or later", "classification": "partial", "evidence": "Angular",
+Analysis job2: HTTP 200 {"mode": "mock", "alignment_score": null, "job_id": "8824d101-d17c-49ec-a90d-2bc31ac7adb2"}
+Chat job1: HTTP 200 {"retrieval": null, "cited_chunk_ids": [], "evidence": [{"chunk_id": "3991eb93-da74-4591-8438-1a3bd2ad3872-1", "document_id": "3991eb93-da74-4591-8438-1a3bd2ad3872", "filename": "sample-resume.txt", "page_number": null, "section": "SAMPLE RESUME", "section_type": null, "quote": "SAMPLE RESUME\nCandi
+Chat job1 answer starts: Local mock preview (not AI analysis): this text check cannot assess experience o
+Chat job1 evidence count: 6
+Stale chat (job1 analysis submitted for job2): HTTP 409 {"detail": "Analysis does not match the selected documents. Analyze the selected job again."}
+Other-job request: HTTP 200 evidence=[] answer='This analysis is bound to sample-job.txt. To compare another uploaded job description, sel'
+Delete job2: HTTP 204
+Document list after delete: HTTP 200 count=4
+Chat on deleted job: HTTP 404 {"detail": "Job document not found."}

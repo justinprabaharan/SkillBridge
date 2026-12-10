@@ -1,0 +1,107 @@
+{
+  "model_id": "amazon.titan-embed-text-v2:0",
+  "region": "ap-southeast-2",
+  "dimensions": 1024,
+  "normalized": true,
+  "requests": 20,
+  "supported_pairs": 7,
+  "hard_negative_pairs": 3,
+  "unsupported_pairs": 86,
+  "max_supported_distance": 0.793882,
+  "min_hard_negative_distance": 0.582407,
+  "recommended_threshold": 0.75,
+  "recommendation_basis": "highest supporting recall with non-supporting false-positive rate at or below 8%, preferring extra recall headroom on ties",
+  "sweep": [
+    {
+      "threshold": 0.2,
+      "supported_recall": 0.0,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.25,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.3,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.35,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.4,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.45,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 0,
+      "non_supporting_false_positive_rate": 0.0,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.5,
+      "supported_recall": 0.1429,
+      "non_supporting_false_positives": 2,
+      "non_supporting_false_positive_rate": 0.0225,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.55,
+      "supported_recall": 0.4286,
+      "non_supporting_false_positives": 2,
+      "non_supporting_false_positive_rate": 0.0225,
+      "hard_negative_false_positives": 0
+    },
+    {
+      "threshold": 0.6,
+      "supported_recall": 0.4286,
+      "non_supporting_false_positives": 3,
+      "non_supporting_false_positive_rate": 0.0337,
+      "hard_negative_false_positives": 1
+    },
+    {
+      "threshold": 0.65,
+      "supported_recall": 0.5714,
+      "non_supporting_false_positives": 3,
+      "non_supporting_false_positive_rate": 0.0337,
+      "hard_negative_false_positives": 1
+    },
+    {
+      "threshold": 0.7,
+      "supported_recall": 0.7143,
+      "non_supporting_false_positives": 5,
+      "non_supporting_false_positive_rate": 0.0562,
+      "hard_negative_false_positives": 2
+    },
+    {
+      "threshold": 0.75,
+      "supported_recall": 0.7143,
+      "non_supporting_false_positives": 7,
+      "non_supporting_false_positive_rate": 0.0787,
+      "hard_negative_false_positives": 2
+    },
+    {
+      "threshold": 0.8,
+      "supported_recall": 1.0,
+      "non_supporting_false_positives": 19,
+      "non_supporting_false_positive_rate": 0.2135,
+      "hard_negative_false_positives": 2
+    }
+  ]
+}

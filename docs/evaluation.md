@@ -47,17 +47,28 @@ From `backend`, run `python -m scripts.evaluate_retrieval`. It reads `backend/te
 
 The chunk and query vectors are hand-assigned over four topic axes. They stand in for embeddings, so the results measure ranking, fusion and scoping, not the quality of Titan embeddings. K is 3 per document; precision divides by the number of chunks returned.
 
-Seven cases name relevant chunks and are scored. Vector-only candidates are reported for diagnosis but are withheld from hybrid answer evidence until relevance is calibrated.
+Seven cases name relevant chunks and are scored. Lexical matches are always eligible. A vector-only candidate is eligible when its cosine distance is below the calibrated 0.75 ceiling (see the calibration section below).
 
 | Mode | Recall@3 | Precision@3 | MRR | Hit rate |
 | --- | --- | --- | --- | --- |
 | BM25 only | 0.7143 | 0.7143 | 0.8571 | 0.8571 |
-| Vector only | 1.0 | 0.5 | 0.9048 | 1.0 |
-| Hybrid (RRF, lexical evidence gate) | 0.7143 | 0.7143 | 0.8571 | 0.8571 |
+| Vector only | 1.0 | 0.5476 | 0.9048 | 1.0 |
+| Hybrid (RRF, calibrated vector-only gate) | 1.0 | 0.7857 | 1.0 | 1.0 |
 
-Other checks on hybrid results: source attribution 1.0; insufficient-evidence flag correct in 12 of 12 cases; 0 forbidden chunks (stale or other-owner) returned; 0 duplicate chunks returned. Vector-only irrelevant and semantic-only cases abstain. One of five unsupported queries still exposes a lexically matching passage that does not support the asked claim (`employment at Amazon` vs. a reference to Amazon Web Services). The resulting 20% unsupported-query evidence exposure rate is a small-fixture risk proxy, not a measured model false-answer rate.
+Other checks on hybrid results: source attribution 1.0; insufficient-evidence flag correct in 12 of 12 cases; 0 forbidden chunks (stale or other-owner) returned; 0 duplicate chunks returned. The semantic-only cloud question now retrieves both AWS passages. An unrelated query whose vector is distant from every topic axis still exposes nothing. One of five unsupported queries exposes two semantically similar AWS passages that do not support the asked claim (`employment at Amazon` vs. references to Amazon Web Services). The resulting 20% unsupported-query case exposure rate is a small-fixture risk proxy, not a measured model false-answer rate.
 
-The hybrid evidence gate retains lexical matches and lets vector ranks re-order those matches; it does not use a calibrated similarity cutoff. Thus semantic-only recall is intentionally sacrificed until vector relevance is measured. The tests in `backend/tests/test_retrieval.py` assert abstention, scoping, attribution and the known lexical-overlap exposure case. The fixture is small and hand-authored, so these numbers are not evidence of general retrieval quality. See [rag.md](rag.md) for the retrieval design.
+The hybrid gate restores semantic-only recall. Its ceiling is calibrated below, but a distance still cannot prove a passage supports the claim: it can admit a topically similar passage and can miss a paraphrase above the ceiling. The tests in `backend/tests/test_retrieval.py` cover keyword retrieval, semantic-only retrieval, weak vector-only abstention, scoping, attribution, duplicate removal, final-summary consistency and the known lexical-overlap exposure case. The fixture is small and hand-authored, so these numbers are not evidence of general retrieval quality. See [rag.md](rag.md) for the retrieval design.
+
+### Live Titan threshold calibration
+
+`python -m scripts.calibrate_vector_threshold` plans the run; `--execute-live --confirmation I_APPROVE_BOUNDED_TITAN_CALIBRATION` makes exactly 20 Titan Text Embeddings V2 requests over a fixed synthetic corpus (12 passages) and question set (8 questions). It embeds each text once, computes cosine distances, and sweeps 0.20-0.80 in 0.05 steps. The policy, fixed before reading the sweep, keeps the non-supporting false-positive rate at or below 8%, maximises supporting recall, and prefers more recall headroom on ties. The 2026-12-10 result (`docs/evidence/vector-threshold-calibration.json`):
+
+- All 1024-dimensional vectors were unit length (`normalize=true`), with no dim/format failures.
+- Supporting paraphrases measured 0.237-0.794; the unrelated median was 0.876; the closest of three hard negatives was 0.582.
+- 0.75 gave 5/7 supporting recall and 7/89 non-supporting admissions (7.9%), and was the recommended ceiling. 0.50 gave 1/7 supporting recall, which is why the old provisional value produced the live semantic false negative.
+- The live pilot's supporting resume chunk measured 0.713, so 0.75 admits it; the next unrelated resume chunk measured 0.830.
+
+No single ceiling separates all pairs: the AWS-certification hard negative at 0.582 passes 0.75. That residual is recorded as a known limitation, not hidden.
 
 ## Structured chat contract evaluation
 
@@ -89,4 +100,4 @@ The EOL date is a minimum-date statement, not confirmation that the model has re
 
 ## Current status
 
-The deterministic arithmetic evaluation passes, but it does not establish LLM accuracy. Classification quality, semantic evidence relevance, and recommendation quality remain unmeasured pending live model output and independent review. No live evaluation has been run for this baseline.
+The deterministic arithmetic evaluation passes, but it does not establish LLM accuracy. A bounded live pilot on 2026-12-10 verified Nova Lite analysis/chat integration, Titan embeddings, pgvector persistence, hybrid retrieval and abstention on synthetic text; it did not measure classification accuracy, semantic evidence relevance, recommendation quality, or prompt-injection resistance. Those remain unmeasured pending a larger live evaluation and independent review.

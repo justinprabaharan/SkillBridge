@@ -1,0 +1,299 @@
+{
+  "model_id": "amazon.nova-lite-v1:0",
+  "embedding_model_id": "amazon.titan-embed-text-v2:0",
+  "region": "ap-southeast-2",
+  "requests": 14,
+  "request_ceiling": 20,
+  "successes": 14,
+  "failures": 0,
+  "known_input_tokens": 12083,
+  "known_output_tokens": 1089,
+  "token_usage_complete": true,
+  "known_usage_cost_estimate_usd": 0.00103,
+  "analysis_status": 200,
+  "stored_embeddings": 4,
+  "checks": {
+    "structured_analysis_valid": true,
+    "relevant_evidence_retrieved": true,
+    "grounded_answer_returned": true,
+    "source_attribution_resume_fastapi_chunk": true,
+    "semantic_paraphrase_evidence_retrieved": true,
+    "insufficient_answer_states_not_evidenced": true,
+    "repeat_retrieval_identical": true,
+    "repeat_generation_identical": false,
+    "relevant_answer_citations_valid": true
+  },
+  "questions": {
+    "grounded_relevant": {
+      "status": 200,
+      "answer": "The resume mentions deploying services on Amazon Web Services using EC2 and S3.",
+      "evidence_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence": [
+        {
+          "document_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc",
+          "chunk_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+        }
+      ],
+      "cited_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence_text": [
+        "Professional Experience\nBackend Engineer, Acme Logistics, 2019-2023\nBuilt and operated REST APIs in Python with FastAPI for shipment tracking.\nDeployed services on Amazon Web Services using EC2 and S3."
+      ],
+      "retrieval": {
+        "mode": "hybrid",
+        "lexical_candidates": 2,
+        "vector_candidates": 4,
+        "unembedded_chunks": 0,
+        "degraded": false,
+        "insufficient_evidence": false,
+        "relevance_status": "relevant"
+      }
+    },
+    "semantic_paraphrase": {
+      "status": 200,
+      "answer": "The candidate has experience deploying services on Amazon Web Services using EC2 and S3.",
+      "evidence_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence": [
+        {
+          "document_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc",
+          "chunk_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+        }
+      ],
+      "cited_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence_text": [
+        "Professional Experience\nBackend Engineer, Acme Logistics, 2019-2023\nBuilt and operated REST APIs in Python with FastAPI for shipment tracking.\nDeployed services on Amazon Web Services using EC2 and S3."
+      ],
+      "retrieval": {
+        "mode": "hybrid",
+        "lexical_candidates": 1,
+        "vector_candidates": 4,
+        "unembedded_chunks": 0,
+        "degraded": false,
+        "insufficient_evidence": false,
+        "relevance_status": "relevant"
+      }
+    },
+    "insufficient_evidence": {
+      "status": 200,
+      "answer": "Retrieved passages could not be verified as relevant, so I cannot answer reliably.",
+      "evidence_chunk_ids": [],
+      "evidence": [],
+      "cited_chunk_ids": [],
+      "evidence_text": [],
+      "retrieval": {
+        "mode": "hybrid",
+        "lexical_candidates": 0,
+        "vector_candidates": 4,
+        "unembedded_chunks": 0,
+        "degraded": false,
+        "insufficient_evidence": false,
+        "relevance_status": "uncertain"
+      }
+    },
+    "source_attribution": {
+      "status": 200,
+      "answer": "Built and operated REST APIs in Python with FastAPI for shipment tracking.",
+      "evidence_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence": [
+        {
+          "document_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc",
+          "chunk_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+        }
+      ],
+      "cited_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence_text": [
+        "Professional Experience\nBackend Engineer, Acme Logistics, 2019-2023\nBuilt and operated REST APIs in Python with FastAPI for shipment tracking.\nDeployed services on Amazon Web Services using EC2 and S3."
+      ],
+      "retrieval": {
+        "mode": "hybrid",
+        "lexical_candidates": 2,
+        "vector_candidates": 4,
+        "unembedded_chunks": 0,
+        "degraded": false,
+        "insufficient_evidence": false,
+        "relevance_status": "relevant"
+      }
+    },
+    "repeat_stability": {
+      "status": 200,
+      "answer": "The resume does not mention cloud infrastructure experience.",
+      "evidence_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence": [
+        {
+          "document_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc",
+          "chunk_id": "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+        }
+      ],
+      "cited_chunk_ids": [
+        "57a19a05-d0c6-4f4e-90ae-143928fde5dc-2"
+      ],
+      "evidence_text": [
+        "Professional Experience\nBackend Engineer, Acme Logistics, 2019-2023\nBuilt and operated REST APIs in Python with FastAPI for shipment tracking.\nDeployed services on Amazon Web Services using EC2 and S3."
+      ],
+      "retrieval": {
+        "mode": "hybrid",
+        "lexical_candidates": 1,
+        "vector_candidates": 4,
+        "unembedded_chunks": 0,
+        "degraded": false,
+        "insufficient_evidence": false,
+        "relevance_status": "relevant"
+      }
+    }
+  },
+  "ledger": [
+    {
+      "request": 1,
+      "purpose": "upload_and_embed",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1727,
+      "input_tokens": 3,
+      "output_tokens": null
+    },
+    {
+      "request": 2,
+      "purpose": "upload_and_embed",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1865,
+      "input_tokens": 46,
+      "output_tokens": null
+    },
+    {
+      "request": 3,
+      "purpose": "upload_and_embed",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1584,
+      "input_tokens": 11,
+      "output_tokens": null
+    },
+    {
+      "request": 4,
+      "purpose": "upload_and_embed",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1623,
+      "input_tokens": 30,
+      "output_tokens": null
+    },
+    {
+      "request": 5,
+      "purpose": "structured_analysis",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "latency_ms": 3282,
+      "input_tokens": 2129,
+      "output_tokens": 651
+    },
+    {
+      "request": 6,
+      "purpose": "grounded_relevant",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1823,
+      "input_tokens": 10,
+      "output_tokens": null
+    },
+    {
+      "request": 7,
+      "purpose": "grounded_relevant",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "latency_ms": 1964,
+      "input_tokens": 2471,
+      "output_tokens": 103
+    },
+    {
+      "request": 8,
+      "purpose": "semantic_paraphrase",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1827,
+      "input_tokens": 9,
+      "output_tokens": null
+    },
+    {
+      "request": 9,
+      "purpose": "semantic_paraphrase",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "latency_ms": 2108,
+      "input_tokens": 2437,
+      "output_tokens": 104
+    },
+    {
+      "request": 10,
+      "purpose": "insufficient_evidence",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1634,
+      "input_tokens": 9,
+      "output_tokens": null
+    },
+    {
+      "request": 11,
+      "purpose": "source_attribution",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 1750,
+      "input_tokens": 9,
+      "output_tokens": null
+    },
+    {
+      "request": 12,
+      "purpose": "source_attribution",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "latency_ms": 2270,
+      "input_tokens": 2473,
+      "output_tokens": 101
+    },
+    {
+      "request": 13,
+      "purpose": "repeat_stability",
+      "kind": "embedding",
+      "model": "amazon.titan-embed-text-v2:0",
+      "outcome": "success",
+      "latency_ms": 2184,
+      "input_tokens": 9,
+      "output_tokens": null
+    },
+    {
+      "request": 14,
+      "purpose": "repeat_stability",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "latency_ms": 2641,
+      "input_tokens": 2437,
+      "output_tokens": 130
+    }
+  ]
+}

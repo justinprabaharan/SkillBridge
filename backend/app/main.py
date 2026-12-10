@@ -18,6 +18,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -25,16 +26,25 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from .analysis import AnalysisOutputError, analyze_documents
+from .analysis_state import (
+    AnalysisStateConflict,
+    AnalysisStateRepository,
+    InMemoryAnalysisState,
+    PostgreSQLAnalysisState,
+    StoredAnalysis,
+)
+from .auth import build_oidc_verifier
 from .catalog import DocumentCatalog, PostgreSQLDocumentCatalog, build_document_catalog
 from .chat import ChatOutputError, ChatService
-from .config import get_settings
+from .completeness import augment_retrieval
+from .config import get_settings, validate_production_settings
 from .embedding_service import (
     EmbeddingInputError,
     EmbeddingOperationError,
     EmbeddingOrchestrationService,
     build_embedding_orchestrator,
 )
-from .identity import get_current_owner_id
+from .identity import get_current_owner_id, get_optional_identity
 from .ingestion import ChunkingConfig, DocumentValidationError, chunk_text, extract_document
 from .models import (
     AnalysisResponse,
@@ -63,6 +73,12 @@ from .persistence import (
     content_fingerprint,
 )
 from .preview import lexical_preview, preview_answer
+from .ratelimit import (
+    RateLimiter,
+    RateLimiterUnavailable,
+    RedisRateLimiter,
+    build_rate_limiter,
+)
 from .retrieval import (
     INSUFFICIENT_EVIDENCE_ANSWER,
     UNCERTAIN_RELEVANCE_ANSWER,
@@ -71,6 +87,13 @@ from .retrieval import (
     RetrievalUnavailableError,
     Retriever,
     VectorCatalog,
+    finalize_retrieval_summary,
+)
+from .security import (
+    SECURITY_HEADERS,
+    RequestSizeLimitMiddleware,
+    install_sensitive_data_filter,
+    resolve_client_ip,
 )
 
 logger = logging.getLogger(__name__)
@@ -132,30 +155,93 @@ DocumentVersionSnapshot = tuple[str, int]
 
 
 class ApplicationState:
-    def __init__(self) -> None:
-        self.analyses: dict[AnalysisKey, dict[str, object]] = {}
-        self.document_versions: dict[str, int] = {}
+    """Facade over the analysis repository.
+
+    Memory mode exposes the backing dictionaries directly so existing local
+    behaviour (and tests) keep working; PostgreSQL mode keeps them empty and uses
+    the transactional repository instead.
+    """
+
+    def __init__(self, repository: AnalysisStateRepository | None = None) -> None:
+        self.repository = repository or InMemoryAnalysisState()
+        self.analyses: dict[AnalysisKey, dict[str, object]] = getattr(
+            self.repository, "analyses", {}
+        )
+        self.document_versions: dict[str, int] = getattr(
+            self.repository, "document_versions", {}
+        )
         self.analysis_versions: dict[
             AnalysisKey, tuple[DocumentVersionSnapshot, DocumentVersionSnapshot]
-        ] = {}
+        ] = getattr(self.repository, "analysis_versions", {})
         self.lock: ContextManager[object] = RLock()
 
+    def save_analysis(
+        self,
+        owner_id: str,
+        resume_id: str,
+        job_id: str,
+        payload: dict[str, object],
+        resume_snapshot: DocumentVersionSnapshot,
+        job_snapshot: DocumentVersionSnapshot,
+    ) -> None:
+        self.repository.save(
+            owner_id, resume_id, job_id, payload, resume_snapshot, job_snapshot
+        )
+
+    def get_analysis(
+        self, owner_id: str, resume_id: str, job_id: str
+    ) -> StoredAnalysis | None:
+        return self.repository.get(owner_id, resume_id, job_id)
+
+    def register_document(self, owner_id: str, document_id: str) -> int:
+        return self.repository.register_document(owner_id, document_id)
+
+    def invalidate_document(self, owner_id: str, document_id: str) -> int:
+        return self.repository.invalidate_document(owner_id, document_id)
+
+    def document_revision(self, owner_id: str, document_id: str) -> int:
+        return self.repository.document_revision(owner_id, document_id)
+
     def clear(self) -> None:
-        self.analyses.clear()
-        self.document_versions.clear()
-        self.analysis_versions.clear()
+        self.repository.clear()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    state = ApplicationState()
-    app.state.runtime = state
     app.state.embedder = None
     app.state.indexer = None
+    app.state.rate_limiter = None
+    app.state.oidc_verifier = None
+    app.state.redis_client = None
+    install_sensitive_data_filter()
     catalog: DocumentCatalog | None = None
+    limiter: RateLimiter | None = None
+    verifier = None
+    state: ApplicationState | None = None
     try:
         catalog = await run_in_threadpool(build_document_catalog, settings)
         app.state.catalog = catalog
+        if settings.is_production and not await run_in_threadpool(
+            catalog.check_ready
+        ):
+            raise RuntimeError(
+                "The database is unavailable; refusing to start in production."
+            )
+        repository: AnalysisStateRepository = (
+            PostgreSQLAnalysisState(catalog.engine)
+            if isinstance(catalog, PostgreSQLDocumentCatalog)
+            else InMemoryAnalysisState()
+        )
+        state = ApplicationState(repository)
+        app.state.runtime = state
+        verifier = build_oidc_verifier(settings)
+        app.state.oidc_verifier = verifier
+        limiter = build_rate_limiter(settings)
+        app.state.rate_limiter = limiter
+        if isinstance(limiter, RedisRateLimiter):
+            app.state.redis_client = limiter.client
+            if settings.is_production and not limiter.ping():
+                raise RuntimeError("Redis is unavailable; refusing to start in production.")
         if settings.retrieval_mode == "hybrid":
             if not isinstance(catalog, PostgreSQLDocumentCatalog):
                 raise RuntimeError("Hybrid retrieval requires the PostgreSQL catalog.")
@@ -167,15 +253,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         try:
+            if limiter is not None:
+                limiter.close()
+            if verifier is not None:
+                verifier.close()
             if catalog is not None:
                 await run_in_threadpool(catalog.close)
         finally:
-            state.clear()
-            if hasattr(app.state, "catalog"):
-                del app.state.catalog
-            del app.state.runtime
-            del app.state.embedder
-            del app.state.indexer
+            if state is not None:
+                state.clear()
+            for attribute in (
+                "catalog",
+                "runtime",
+                "embedder",
+                "indexer",
+                "rate_limiter",
+                "oidc_verifier",
+                "redis_client",
+            ):
+                if hasattr(app.state, attribute):
+                    delattr(app.state, attribute)
 
 
 router = APIRouter()
@@ -207,6 +304,59 @@ def get_indexer(request: Request) -> EmbeddingPersistenceService | None:
     return request.app.state.indexer
 
 
+def get_rate_limiter(request: Request) -> RateLimiter | None:
+    return getattr(request.app.state, "rate_limiter", None)
+
+
+def _rate_limit_subject(request: Request, identity: object | None) -> str:
+    subject = getattr(identity, "subject", None)
+    if isinstance(subject, str) and subject:
+        return f"user:{subject}"
+    return f"ip:{resolve_client_ip(request, settings.trusted_proxies)}"
+
+
+def rate_limit(category: str):
+    """Build a category-scoped limiter dependency (per user, or per IP)."""
+
+    def dependency(
+        request: Request,
+        identity: object | None = Depends(get_optional_identity),
+        limiter: RateLimiter | None = Depends(get_rate_limiter),
+    ) -> None:
+        if limiter is None:
+            return
+        if getattr(identity, "subject", None) is not None:
+            limit = settings.rate_limit_for(category)
+            key = f"{category}:{_rate_limit_subject(request, identity)}"
+        else:
+            # Unauthenticated traffic is limited per client IP instead of per user.
+            limit = settings.rate_limit_for("anonymous")
+            key = f"anonymous:{category}:{_rate_limit_subject(request, None)}"
+        if limit <= 0:
+            return
+        try:
+            retry_after = limiter.retry_after(key, limit)
+        except RateLimiterUnavailable:
+            logger.error("Rate-limit store is unavailable; failing closed.")
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting is unavailable. Retry later.",
+                headers={"Retry-After": "30"},
+            ) from None
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests; retry later.",
+                headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
+            )
+
+    return dependency
+
+
+# Default category for routes that do not specify one.
+enforce_rate_limit = rate_limit("default")
+
+
 def get_chat_service() -> ChatService:
     return ChatService(provider)
 
@@ -224,7 +374,7 @@ def _document_version_snapshot(
     version_id = catalog.get_document_version(owner_id, document.id)
     if version_id is None:
         return None
-    return version_id, state.document_versions.get(document.id, 0)
+    return version_id, state.document_revision(owner_id, document.id)
 
 
 def _unchanged(
@@ -236,20 +386,14 @@ def _unchanged(
 ) -> bool:
     return (
         catalog.get_document_version(owner_id, document.id) == version[0]
-        and state.document_versions.get(document.id, 0) == version[1]
+        and state.document_revision(owner_id, document.id) == version[1]
     )
 
 
 def _invalidate_analyses_for_document(
     state: ApplicationState, owner_id: str, document_id: str
 ) -> None:
-    state.document_versions[document_id] = (
-        state.document_versions.get(document_id, 0) + 1
-    )
-    for key in list(state.analyses):
-        if key[0] == owner_id and document_id in key[1:]:
-            del state.analyses[key]
-            state.analysis_versions.pop(key, None)
+    state.invalidate_document(owner_id, document_id)
 
 
 def _validate_upload(upload: UploadFile, data: bytes) -> None:
@@ -432,7 +576,7 @@ def _commit_upload(
         ):
             raise HTTPException(status_code=404, detail="Replacement document not found.")
         catalog.save_document(document, fingerprint)
-        state.document_versions[document.id] = 0
+        state.register_document(document.owner_id, document.id)
         if replaced_document is not None:
             _invalidate_analyses_for_document(
                 state, document.owner_id, replaced_document.id
@@ -445,9 +589,17 @@ def health() -> dict[str, str]:
 
 
 @router.get("/api/ready")
-def readiness(catalog: DocumentCatalog = Depends(get_catalog)) -> JSONResponse:
+def readiness(
+    catalog: DocumentCatalog = Depends(get_catalog),
+    limiter: RateLimiter | None = Depends(get_rate_limiter),
+) -> JSONResponse:
     try:
         if catalog.check_ready():
+            if isinstance(limiter, RedisRateLimiter) and not limiter.ping():
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "Rate-limit storage is unavailable."},
+                )
             return JSONResponse(
                 content={"status": "ready", "environment": settings.environment}
             )
@@ -461,7 +613,11 @@ def readiness(catalog: DocumentCatalog = Depends(get_catalog)) -> JSONResponse:
     )
 
 
-@router.post("/api/documents/resume", response_model=DocumentUploadResponse)
+@router.post(
+    "/api/documents/resume",
+    response_model=DocumentUploadResponse,
+    dependencies=[Depends(rate_limit("upload"))],
+)
 async def upload_resume(
     file: UploadFile = File(...),
     replaces_document_id: str | None = Form(default=None),
@@ -475,7 +631,11 @@ async def upload_resume(
     )
 
 
-@router.post("/api/documents/jobs", response_model=DocumentUploadResponse)
+@router.post(
+    "/api/documents/jobs",
+    response_model=DocumentUploadResponse,
+    dependencies=[Depends(rate_limit("upload"))],
+)
 async def upload_job(
     file: UploadFile = File(...),
     replaces_document_id: str | None = Form(default=None),
@@ -518,6 +678,7 @@ def get_document_indexing_status(
 @router.post(
     "/api/documents/{document_id}/indexing/retry",
     response_model=IndexingStatus,
+    dependencies=[Depends(rate_limit("upload"))],
 )
 def retry_document_indexing(
     document_id: str,
@@ -570,10 +731,13 @@ def delete_document(
         if not catalog.delete_document(owner_id, document_id):
             raise HTTPException(status_code=404, detail="Document not found.")
         _invalidate_analyses_for_document(state, owner_id, document_id)
-        state.document_versions.pop(document_id, None)
 
 
-@router.post("/api/analysis/{job_id}", response_model=AnalysisResponse)
+@router.post(
+    "/api/analysis/{job_id}",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(rate_limit("analysis"))],
+)
 def analyze_job(
     job_id: str,
     resume_id: str,
@@ -624,13 +788,28 @@ def analyze_job(
         ):
             raise HTTPException(status_code=409, detail="Documents changed during analysis. Analyze again.")
         analysis = analysis.model_copy(update={"generation_id": str(uuid4())})
-        key = (owner_id, resume_id, job_id)
-        state.analyses[key] = analysis.model_dump(mode="json")
-        state.analysis_versions[key] = (resume_version, job_version)
+        try:
+            state.save_analysis(
+                owner_id,
+                resume_id,
+                job_id,
+                analysis.model_dump(mode="json"),
+                resume_version,
+                job_version,
+            )
+        except AnalysisStateConflict:
+            raise HTTPException(
+                status_code=409,
+                detail="Documents changed during analysis. Analyze again.",
+            ) from None
     return analysis
 
 
-@router.post("/api/chat", response_model=ChatResponse)
+@router.post(
+    "/api/chat",
+    response_model=ChatResponse,
+    dependencies=[Depends(rate_limit("chat"))],
+)
 def chat(
     request: ChatRequest,
     owner_id: str = Depends(get_current_owner_id),
@@ -640,7 +819,6 @@ def chat(
     state: ApplicationState = Depends(get_application_state),
 ) -> ChatResponse:
     analysis = request.analysis.model_dump(mode="json")
-    key = (owner_id, request.resume_id, request.job_id)
     with state.lock:
         resume = catalog.get_document(owner_id, request.resume_id)
         if not resume or resume.document_type != DocumentType.RESUME:
@@ -648,19 +826,26 @@ def chat(
         job = catalog.get_document(owner_id, request.job_id)
         if not job or job.document_type != DocumentType.JOB:
             raise HTTPException(status_code=404, detail="Job document not found.")
-        versions = state.analysis_versions.get(key)
+        stored = state.get_analysis(owner_id, request.resume_id, request.job_id)
         if (
             not request.analysis.generation_id
             or request.analysis.resume_id != request.resume_id
             or request.analysis.job_id != request.job_id
-            or state.analyses.get(key) != analysis
-            or versions is None
+            or stored is None
+            or dict(stored.payload) != analysis
         ):
             raise HTTPException(
                 status_code=409,
                 detail="Analysis does not match the selected documents. Analyze the selected job again.",
             )
-        resume_version, job_version = versions
+        resume_version: DocumentVersionSnapshot = (
+            stored.resume_version_id,
+            stored.resume_revision,
+        )
+        job_version: DocumentVersionSnapshot = (
+            stored.job_version_id,
+            stored.job_revision,
+        )
         if not (
             _unchanged(catalog, state, owner_id, resume, resume_version)
             and _unchanged(catalog, state, owner_id, job, job_version)
@@ -698,8 +883,16 @@ def chat(
     retrieval = retriever.retrieve(
         request.question, owner_id=owner_id, documents=(resume, job), top_k=3
     )
+    chunks, source_search = augment_retrieval(
+        request.question,
+        request.analysis,
+        resume,
+        job,
+        retrieval.chunks,
+        per_document_limit=3,
+    )
     documents_by_id = {resume.id: resume, job.id: job}
-    result = [(documents_by_id[chunk.document_id], chunk) for chunk in retrieval.chunks]
+    result = [(documents_by_id[chunk.document_id], chunk) for chunk in chunks]
     evidence = [
         Evidence(
             chunk_id=chunk.id,
@@ -718,24 +911,30 @@ def chat(
         )
         for document, chunk in result
     ]
+    # The summary must describe the final, focus-filtered and augmented evidence,
+    # not the retriever's pre-filter candidate set.
+    summary = finalize_retrieval_summary(
+        retrieval.summary, final_evidence_count=len(evidence)
+    )
     cited_chunk_ids: list[str] = []
-    if retrieval.summary is not None and retrieval.summary.insufficient_evidence:
+    if summary is not None and summary.insufficient_evidence:
         answer = INSUFFICIENT_EVIDENCE_ANSWER
-    elif (
-        retrieval.summary is not None
-        and retrieval.summary.relevance_status == "uncertain"
-    ):
+    elif summary is not None and summary.relevance_status == "uncertain":
         answer = UNCERTAIN_RELEVANCE_ANSWER
     elif isinstance(provider, MockProvider):
         answer = preview_answer(request.analysis)
-    elif not evidence and request.analysis.mode == "mock":
+    elif not evidence:
         answer = (
             "No relevant excerpts were found in the selected documents. "
             "This lexical search may miss evidence; missing matches do not prove a skill is absent."
+            if request.analysis.mode == "mock"
+            else INSUFFICIENT_EVIDENCE_ANSWER
         )
     else:
         try:
-            generated = chat_service.answer(request, resume, job, evidence)
+            generated = chat_service.answer(
+                request, resume, job, evidence, source_search
+            )
             answer = generated.text
             cited_chunk_ids = list(generated.cited_chunk_ids)
         except ProviderError:
@@ -748,35 +947,102 @@ def chat(
                 detail="Chat provider returned invalid output.",
             ) from None
     with state.lock:
+        current = state.get_analysis(owner_id, request.resume_id, request.job_id)
         if (
             not _unchanged(catalog, state, owner_id, resume, resume_version)
             or not _unchanged(catalog, state, owner_id, job, job_version)
-            or state.analyses.get(key) != analysis
+            or current is None
+            or dict(current.payload) != analysis
         ):
             raise HTTPException(status_code=409, detail="Documents or analysis changed during chat. Analyze the selected job again.")
     return ChatResponse(
         answer=answer,
         evidence=evidence,
-        retrieval=retrieval.summary,
+        retrieval=summary,
         cited_chunk_ids=cited_chunk_ids,
     )
 
 
+async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    # Never echo messages, stack traces, tokens or document content.
+    logger.error("Unhandled request failure: %s", type(exc).__name__)
+    return JSONResponse(
+        status_code=500, content={"detail": "An unexpected error occurred."}
+    )
+
+
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+    """Return field locations and error types without echoing request values.
+
+    Pydantic's default error payload includes the offending ``input`` and
+    sometimes context, which can contain resume text or other PII when a chat
+    analysis payload is malformed.
+    """
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    detail = [
+        {
+            "loc": [
+                str(part) if isinstance(part, (str, int)) else "<other>"
+                for part in error.get("loc", ())
+            ],
+            "type": str(error.get("type", "value_error")),
+            "msg": str(error.get("msg", "Invalid value.")),
+        }
+        for error in errors
+    ]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 def create_app() -> FastAPI:
+    validate_production_settings(settings)
+    install_sensitive_data_filter()
     application = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         lifespan=lifespan,
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_url=None if settings.is_production else "/openapi.json",
     )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Development-User"],
+        expose_headers=["Retry-After"],
     )
+
+    max_request_bytes = settings.max_request_size_mb * 1024 * 1024
+    application.add_middleware(
+        RequestSizeLimitMiddleware, max_bytes=max_request_bytes
+    )
+
+    @application.middleware("http")
+    async def harden_responses(request: Request, call_next):
+        declared_length = request.headers.get("content-length")
+        if declared_length is not None:
+            try:
+                length = int(declared_length)
+            except ValueError:
+                return JSONResponse(
+                    status_code=400, content={"detail": "Invalid Content-Length header."}
+                )
+            if length > max_request_bytes:
+                return JSONResponse(
+                    status_code=413, content={"detail": "Request is too large."}
+                )
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     application.add_exception_handler(SQLAlchemyError, _storage_unavailable)
     application.add_exception_handler(RetrievalUnavailableError, _retrieval_unavailable)
+    application.add_exception_handler(RequestValidationError, _validation_error)
+    application.add_exception_handler(Exception, _unhandled_error)
     application.include_router(router)
     return application
 

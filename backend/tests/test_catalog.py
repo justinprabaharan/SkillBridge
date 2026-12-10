@@ -88,7 +88,9 @@ def test_lifespan_creates_and_disposes_postgres_catalog(
         }
     )
     monkeypatch.setattr(api, "settings", settings)
-    monkeypatch.setattr("app.catalog.create_database_engine", lambda url: engine)
+    monkeypatch.setattr(
+        "app.catalog.create_database_engine", lambda url, **kwargs: engine
+    )
 
     with TestClient(api.app) as client:
         assert isinstance(api.app.state.catalog, PostgreSQLDocumentCatalog)

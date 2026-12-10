@@ -30,6 +30,27 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
 .action-panel { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.25rem; }
 .action-panel p { margin-bottom: 0; }
 .notice { margin: 1.25rem 0; }
+.empty-state { border-style: dashed; }
+.document-list { list-style: none; padding: 0; margin: 1.25rem 0 0; }
+.document-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; border-top: 1px solid #26344c; padding-top: .9rem; }
+.document-title { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; flex: 1 1 100%; }
+.document-list .filename { color: #fff; overflow-wrap: anywhere; }
+.document-list button { margin-left: auto; }
+.indexing { flex: 1 1 100%; margin: 0; font-size: .85rem; color: #a9b8cc; }
+.indexing.not_requested { color: #b7c4d7; }
+.indexing.failed { color: #ffc1b9; }
+.indexing.partial, .indexing.pending { color: #ffe0a3; }
+.indexing.indexed { color: #a4efd5; }
+.indexing.unavailable { color: #a9b8cc; font-style: italic; }
+.retrieval, .citation-summary { background: #101827; border: 1px solid #26344c; border-radius: .5rem; padding: .6rem .8rem; font-size: .9rem; }
+.citation-badge { margin-left: .5rem; background: #233f36; }
+blockquote.cited { border-left-color: #ffe0a3; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(5, 9, 16, .72); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 10; }
+.dialog { background: #151e2f; border: 1px solid #26344c; border-radius: 1rem; padding: 1.75rem; max-width: 34rem; width: 100%; }
+.dialog h2 { margin-top: 0; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: flex-end; margin-top: 1.5rem; }
+.dialog-actions button:last-child { background: #ffc1b9; border-color: #ffc1b9; color: #2b0c08; }
+h2:focus { outline: none; }
 .results { margin-top: 2rem; }
 .score { display: flex; align-items: center; justify-content: space-between; gap: 2rem; margin-bottom: 2.5rem; }
 .percentage { color: #77e0c3; font-size: clamp(3rem, 8vw, 5rem); white-space: nowrap; }
@@ -50,3 +71,7 @@ footer { color: #a3b2c7; font-size: .8rem; margin-top: 3rem; }
   .grid { grid-template-columns: 1fr; }
   .action-panel, .score { align-items: flex-start; flex-direction: column; }
 }
+.auth-status { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.auth-status button { margin-top: 0; }
+.auth-gate { max-width: 40rem; }
+.auth-gate .card { margin-top: 2rem; }

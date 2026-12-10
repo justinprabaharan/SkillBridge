@@ -1,0 +1,4 @@
+PASS PRE documents are listed before restart :: count=3
+PRE_STATE {"documents":["sample-resume.txt","sample-job.txt","sample-job-2.txt"],"jobOptions":["Select a document","sample-job.txt","sample-job-2.txt"],"analysis":"LOCAL MOCK PREVIEW","chat":"Illustrative mock response for sample-job.txt"}
+PASS PRE analysis and chat are present before the restart
+RESTART_RESULT[pre] ALL CHECKS PASSED

@@ -171,7 +171,15 @@ def build_document_catalog(settings: Settings) -> DocumentCatalog:
             or not settings.database_url.get_secret_value().strip()
         ):
             raise ValueError("DATABASE_URL is required when DOCUMENT_STORE=postgres.")
-        return PostgreSQLDocumentCatalog(create_database_engine(settings.database_url))
+        return PostgreSQLDocumentCatalog(
+            create_database_engine(
+                settings.database_url,
+                pool_size=settings.database_pool_size,
+                max_overflow=settings.database_max_overflow,
+                pool_timeout=settings.database_pool_timeout_seconds,
+                pool_recycle=settings.database_pool_recycle_seconds,
+            )
+        )
     return InMemoryDocumentCatalog()
 
 
@@ -233,6 +241,19 @@ class PostgreSQLDocumentCatalog:
                         for chunk in document.chunks
                     ],
                 )
+            # Created in the same transaction as the document so an upload can
+            # never leave a document without its revision counter.  The
+            # analysis-state repository repeats this idempotently.
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO document_revisions (document_id, owner_id, revision)
+                    VALUES (:id, :owner_id, 0)
+                    ON CONFLICT (document_id) DO NOTHING
+                    """
+                ),
+                {"id": document.id, "owner_id": document.owner_id},
+            )
 
     def get_document(self, owner_id: str, document_id: str) -> Document | None:
         with self.engine.connect() as connection:

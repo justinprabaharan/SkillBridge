@@ -1,0 +1,47 @@
+TAB 1: {"tag":"input","id":"resume-file","type":"file","role":null,"name":"Upload resume","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 2: {"tag":"select","id":"resume-select","type":null,"role":null,"name":"Select resume","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+TAB 3: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-resume.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 4: {"tag":"input","id":"jobs-file","type":"file","role":null,"name":"Upload job description","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 5: {"tag":"select","id":"jobs-select","type":null,"role":null,"name":"Select job description","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+TAB 6: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-job.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 7: {"tag":"textarea","id":"question","type":null,"role":null,"name":"Your question","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+TAB 8: {"tag":"input","id":"resume-file","type":"file","role":null,"name":"Upload resume","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 9: {"tag":"select","id":"resume-select","type":null,"role":null,"name":"Select resume","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+TAB 10: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-resume.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 11: {"tag":"input","id":"jobs-file","type":"file","role":null,"name":"Upload job description","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 12: {"tag":"select","id":"jobs-select","type":null,"role":null,"name":"Select job description","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+TAB 13: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-job.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+TAB 14: {"tag":"textarea","id":"question","type":null,"role":null,"name":"Your question","outline":"auto 1px rgb(16, 16, 16)","focusVisible":true}
+PASS TAB no control is unreachable; at most one wrap stop at the page boundary :: body stops=0
+PASS TAB every focused control has a visible focus indicator
+PASS TAB order reaches resume controls before job controls :: resume-file > resume-select > jobs-file > jobs-select > question > resume-file > resume-select > jobs-file > jobs-select > question
+PASS TAB reaches the chat question field and the delete controls
+TAB analysis button state {"exists":true,"disabled":true}
+PASS TAB Shift+Tab moves focus backwards :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-job.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS KEYBOARD resume selection changes with the arrow key :: ac062287-1b67-4ad7-a972-25fa4a8b4eda
+PASS KEYBOARD job selection changes with the arrow key :: b938a194-9ac9-4187-ac6c-f1a31459c64a
+KEYBOARD selected job after ArrowDown: Selected job: sample-job.txt
+KEYBOARD analysis button state {"exists":true,"disabled":false,"job":true}
+LIVE_REGIONS [{"role":"status","live":null,"text":"Analyzing selected job in progress..."}]
+PASS STATUS loading state is announced through a status region
+PASS KEYBOARD Space activates analysis exactly once
+PASS DIALOG initial focus is on Cancel :: {"tag":"button","id":null,"type":"button","role":null,"name":"Cancel","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG Tab moves to the confirm button :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete document","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG Tab from the confirm button wraps back to Cancel :: {"tag":"button","id":null,"type":"button","role":null,"name":"Cancel","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG Shift+Tab from Cancel wraps to the confirm button :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete document","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG Escape cancels and restores focus to the Delete trigger :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-job.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG Escape leaves the document present
+PASS DIALOG cancel keeps the document
+PASS DIALOG cancel restores focus to the Delete trigger :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete sample-job.txt","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG focus can reach the confirm control by keyboard :: {"tag":"button","id":null,"type":"button","role":null,"name":"Delete document","outline":"solid 3px rgb(255, 255, 255)","focusVisible":true}
+PASS DIALOG confirm deletes the intended document :: {"remaining":["sample-resume.txt"],"confirmNotice":"Deleted sample-job.txt."}
+PASS DIALOG focus moves to the documents heading after deletion :: {"tag":"h2","id":"documents-heading","type":null,"role":null,"name":"Your documents","outline":"none","focusVisible":true}
+AX_ROLES [{"role":"main","name":""},{"role":"status","name":""},{"role":"heading","name":"Understand your fit. Discover your next steps."},{"role":"heading","name":"Your documents"},{"role":"heading","name":"Selected job: none"},{"role":"button","name":"Analyze selected job"},{"role":"heading","name":"Ask about the selected job"},{"role":"heading","name":"Resume"},{"role":"button","name":"Upload resume"},{"role":"combobox","name":"Select resume"},{"role":"list","name":""},{"role":"heading","name":"Job description"},{"role":"button","name":"Upload job description"},{"role":"combobox","name":"Select job description"},{"role":"textbox","name":"Your question"},{"role":"button","name":"Ask question"},{"role":"listitem","name":""},{"role":"button","name":"Delete sample-resume.txt"}]
+PASS AX headings are present and named
+PASS AX controls have accessible names
+PASS AX main landmark is exposed
+AX footer role ["StaticText","InlineTextBox"]
+AX_DIALOG {"role":"dialog","name":"Delete “sample-resume.txt”?","description":"This removes the resume from the backend and clears any analysis or chat that uses it. This cannot be undone."}
+PASS AX dialog exposes a name that includes the filename :: Delete “sample-resume.txt”?
+PASS AX dialog exposes the consequence description :: This removes the resume from the backend and clears any analysis or chat that uses it. This cannot be undone.
+A11Y_RESULT ALL CHECKS PASSED

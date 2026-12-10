@@ -51,7 +51,14 @@ def configure_migration_database_url(
     )
 
 
-def create_database_engine(database_url: SecretStr | URL | None) -> Engine:
+def create_database_engine(
+    database_url: SecretStr | URL | None,
+    *,
+    pool_size: int = 5,
+    max_overflow: int = 10,
+    pool_timeout: float = 30,
+    pool_recycle: int = 1800,
+) -> Engine:
     if (
         isinstance(database_url, SecretStr)
         and not database_url.get_secret_value().strip()
@@ -60,7 +67,14 @@ def create_database_engine(database_url: SecretStr | URL | None) -> Engine:
     url = _as_sqlalchemy_url(database_url)
     if url.get_backend_name() != "postgresql":
         raise ValueError("Stage 3A requires PostgreSQL; SQLite is not supported.")
-    return create_engine(url, pool_pre_ping=True)
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_timeout=pool_timeout,
+        pool_recycle=pool_recycle,
+    )
 
 
 def verify_integration_database(database_url: SecretStr | URL) -> URL:

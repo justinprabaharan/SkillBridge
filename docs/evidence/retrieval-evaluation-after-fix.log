@@ -1,0 +1,342 @@
+Hybrid retrieval completed
+{
+  "top_k": 3,
+  "cases": 12,
+  "scored_cases": 7,
+  "metrics": {
+    "lexical": {
+      "recall_at_k": 0.7143,
+      "precision_at_k": 0.7143,
+      "mrr": 0.8571,
+      "hit_rate": 0.8571
+    },
+    "vector": {
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5476,
+      "mrr": 0.9048,
+      "hit_rate": 1.0
+    },
+    "hybrid": {
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.7857,
+      "mrr": 1.0,
+      "hit_rate": 1.0
+    }
+  },
+  "source_attribution_correctness": 1.0,
+  "insufficient_evidence_correct": 12,
+  "forbidden_chunks_returned": 0,
+  "duplicate_chunks_returned": 0,
+  "unsupported_query_evidence_exposure_rate": 0.2,
+  "case_results": [
+    {
+      "id": "exact-lexical",
+      "category": "exact lexical match",
+      "relevant": [
+        "ra-3"
+      ],
+      "returned": {
+        "lexical": [
+          "ra-3"
+        ],
+        "vector": [
+          "ra-3",
+          "ra-5",
+          "ra-1"
+        ],
+        "hybrid": [
+          "ra-3"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 1,
+      "returned_hybrid": 1,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "semantic-limited-overlap",
+      "category": "semantic match with limited lexical overlap",
+      "relevant": [
+        "ra-2",
+        "ra-5"
+      ],
+      "returned": {
+        "lexical": [],
+        "vector": [
+          "ra-2",
+          "ra-5",
+          "ra-1"
+        ],
+        "hybrid": [
+          "ra-2",
+          "ra-5"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 2,
+      "returned_hybrid": 2,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "mixed-lexical-semantic",
+      "category": "mixed lexical and semantic relevance",
+      "relevant": [
+        "ra-5",
+        "ra-2"
+      ],
+      "returned": {
+        "lexical": [
+          "ra-5",
+          "ra-1"
+        ],
+        "vector": [
+          "ra-5",
+          "ra-1",
+          "ra-2"
+        ],
+        "hybrid": [
+          "ra-5",
+          "ra-1",
+          "ra-2"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 3,
+      "returned_hybrid": 3,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "conflicting-evidence",
+      "category": "conflicting document evidence",
+      "relevant": [
+        "rc-1",
+        "rc-2"
+      ],
+      "returned": {
+        "lexical": [
+          "rc-1"
+        ],
+        "vector": [
+          "rc-1",
+          "rc-2"
+        ],
+        "hybrid": [
+          "rc-1",
+          "rc-2"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 2,
+      "returned_hybrid": 2,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "multiple-documents",
+      "category": "multiple documents",
+      "relevant": [
+        "rb-1"
+      ],
+      "returned": {
+        "lexical": [
+          "rb-1"
+        ],
+        "vector": [
+          "rb-1",
+          "rb-2"
+        ],
+        "hybrid": [
+          "rb-1"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 1,
+      "returned_hybrid": 1,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "irrelevant-query",
+      "category": "irrelevant documents",
+      "relevant": [],
+      "returned": {
+        "lexical": [],
+        "vector": [
+          "ra-1",
+          "ra-3",
+          "ra-5"
+        ],
+        "hybrid": []
+      },
+      "forbidden_returned": [],
+      "attributed": 0,
+      "returned_hybrid": 0,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "uncertain",
+      "abstained": true,
+      "duplicates": 0
+    },
+    {
+      "id": "unsupported-lexical-overlap",
+      "category": "lexical overlap without evidence for the asked claim",
+      "relevant": [],
+      "returned": {
+        "lexical": [
+          "ra-2"
+        ],
+        "vector": [
+          "ra-2",
+          "ra-5",
+          "ra-1"
+        ],
+        "hybrid": [
+          "ra-2",
+          "ra-5"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 2,
+      "returned_hybrid": 2,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "unindexed-document",
+      "category": "insufficient evidence without embeddings (degraded, so not reported as insufficient)",
+      "relevant": [],
+      "returned": {
+        "lexical": [],
+        "vector": [],
+        "hybrid": []
+      },
+      "forbidden_returned": [],
+      "attributed": 0,
+      "returned_hybrid": 0,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "uncertain",
+      "abstained": true,
+      "duplicates": 0
+    },
+    {
+      "id": "owner-isolation",
+      "category": "owner isolation",
+      "relevant": [],
+      "returned": {
+        "lexical": [],
+        "vector": [],
+        "hybrid": []
+      },
+      "forbidden_returned": [],
+      "attributed": 0,
+      "returned_hybrid": 0,
+      "insufficient_expected": true,
+      "insufficient_actual": true,
+      "relevance_status": "none",
+      "abstained": true,
+      "duplicates": 0
+    },
+    {
+      "id": "stale-version",
+      "category": "stale document version",
+      "relevant": [],
+      "returned": {
+        "lexical": [],
+        "vector": [
+          "rv-new"
+        ],
+        "hybrid": []
+      },
+      "forbidden_returned": [],
+      "attributed": 0,
+      "returned_hybrid": 0,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "uncertain",
+      "abstained": true,
+      "duplicates": 0
+    },
+    {
+      "id": "duplicate-candidate",
+      "category": "duplicate chunks and source attribution",
+      "relevant": [
+        "ra-1"
+      ],
+      "returned": {
+        "lexical": [
+          "ra-1",
+          "ra-5"
+        ],
+        "vector": [
+          "ra-1",
+          "ra-5",
+          "ra-2"
+        ],
+        "hybrid": [
+          "ra-1",
+          "ra-5"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 2,
+      "returned_hybrid": 2,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    },
+    {
+      "id": "rare-identifier-diffuse-embedding",
+      "category": "exact lexical match with a misleading embedding",
+      "relevant": [
+        "ra-1"
+      ],
+      "returned": {
+        "lexical": [
+          "ra-1"
+        ],
+        "vector": [
+          "ra-4",
+          "ra-5",
+          "ra-1"
+        ],
+        "hybrid": [
+          "ra-1",
+          "ra-4",
+          "ra-5"
+        ]
+      },
+      "forbidden_returned": [],
+      "attributed": 3,
+      "returned_hybrid": 3,
+      "insufficient_expected": false,
+      "insufficient_actual": false,
+      "relevance_status": "relevant",
+      "abstained": false,
+      "duplicates": 0
+    }
+  ]
+}

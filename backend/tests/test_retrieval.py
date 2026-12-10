@@ -1,11 +1,15 @@
 import pytest
 
 from app.embedding_service import EmbeddingOperationError
-from app.models import Chunk, Document, DocumentType
+from app.models import Chunk, Document, DocumentType, RetrievalSummary
 from app.retrieval import (
     HybridRetriever,
     LexicalRetriever,
     RetrievalUnavailableError,
+    VectorHit,
+    VectorSearchResult,
+    _vector_only_is_strong_enough,
+    finalize_retrieval_summary,
     reciprocal_rank_fusion,
 )
 from datetime import datetime, timezone
@@ -89,12 +93,53 @@ def test_fusion_limits_results_to_top_k() -> None:
     assert len(reciprocal_rank_fusion(chunks, [], top_k=2)) == 2
 
 
-def test_hybrid_marks_semantic_only_candidates_uncertain() -> None:
+def test_fusion_prefers_lexical_chunk_only_when_fused_scores_tie() -> None:
+    vector_only = make_chunk("vector", "x", 1)
+    lexical = make_chunk("lexical", "y", 2)
+
+    fused = reciprocal_rank_fusion(
+        [lexical],
+        [vector_only],
+        2,
+        preferred_keys=frozenset({(lexical.document_id, lexical.id)}),
+    )
+
+    assert [chunk.id for chunk in fused] == ["lexical", "vector"]
+
+
+def test_hybrid_promotes_strong_vector_only_candidate_above_relevance_ceiling() -> None:
     catalog = InMemoryVectorCatalog()
     catalog.add(make_chunk("cloud", "Deployed on Amazon Web Services", 1), (1.0, 0.0))
     catalog.add(make_chunk("people", "Mentored junior engineers", 2), (0.0, 1.0))
 
     result = retrieve(catalog, "cloud infrastructure")
+
+    assert [chunk.id for chunk in result.chunks] == ["cloud"]
+    assert result.summary is not None
+    assert result.summary.lexical_candidates == 0
+    assert result.summary.vector_candidates == 2
+    assert result.summary.relevance_status == "relevant"
+    assert result.summary.insufficient_evidence is False
+
+
+def test_vector_only_gate_follows_live_titan_calibration() -> None:
+    # Distances measured with amazon.titan-embed-text-v2:0 (1024d, normalized)
+    # on the bounded synthetic calibration set; see
+    # docs/evidence/vector-threshold-calibration.json.
+    assert _vector_only_is_strong_enough(0.617)  # supporting paraphrase
+    assert _vector_only_is_strong_enough(0.690)  # supporting paraphrase
+    assert _vector_only_is_strong_enough(0.713)  # live pilot supporting chunk
+    assert not _vector_only_is_strong_enough(0.794)  # paraphrase above ceiling
+    assert not _vector_only_is_strong_enough(0.870)  # unrelated median
+    assert not _vector_only_is_strong_enough(float("nan"))
+
+
+def test_hybrid_keeps_weak_vector_only_candidates_out_of_evidence() -> None:
+    catalog = InMemoryVectorCatalog()
+    catalog.add(make_chunk("near", "alpha", 1), (0.0, 1.0))
+    catalog.add(make_chunk("far", "beta", 2), (0.0, 1.0))
+
+    result = retrieve(catalog, "what experience")
 
     assert result.chunks == ()
     assert result.summary is not None
@@ -102,19 +147,6 @@ def test_hybrid_marks_semantic_only_candidates_uncertain() -> None:
     assert result.summary.vector_candidates == 2
     assert result.summary.relevance_status == "uncertain"
     assert result.summary.insufficient_evidence is False
-
-
-def test_hybrid_ignores_unranked_lexical_fallback_for_stop_word_queries() -> None:
-    catalog = InMemoryVectorCatalog()
-    catalog.add(make_chunk("near", "alpha", 1), (1.0, 0.0))
-    catalog.add(make_chunk("far", "beta", 2), (0.0, 1.0))
-
-    result = retrieve(catalog, "what experience")
-
-    assert result.summary is not None
-    assert result.summary.lexical_candidates == 0
-    assert result.summary.relevance_status == "uncertain"
-    assert result.chunks == ()
 
 
 def test_hybrid_reports_missing_embeddings_and_keeps_lexical_results() -> None:
@@ -169,6 +201,94 @@ def test_hybrid_rejects_query_vectors_with_wrong_dimensions_or_no_direction(
         retrieve(InMemoryVectorCatalog(), "Kubernetes", FakeEmbedder(vector))
 
 
+def test_hybrid_drops_candidates_from_other_owners_and_documents() -> None:
+    in_scope = make_chunk("inside", "Deployed on AWS", 1)
+    other_document = in_scope.model_copy(
+        update={
+            "id": "outside-document",
+            "document_id": "other-document",
+            "document_type": DocumentType.JOB,
+        }
+    )
+    other_owner = in_scope.model_copy(
+        update={"id": "outside-owner", "owner_id": "other-owner"}
+    )
+
+    class LeakyCatalog:
+        def search(self, *args: object, **kwargs: object) -> list[Chunk]:
+            return [other_owner, other_document]
+
+        def vector_search(self, *args: object, **kwargs: object) -> VectorSearchResult:
+            return VectorSearchResult(
+                (
+                    VectorHit(other_owner, 0.0),
+                    VectorHit(other_document, 0.0),
+                    VectorHit(in_scope, 0.1),
+                ),
+                0,
+            )
+
+    result = HybridRetriever(LeakyCatalog(), FakeEmbedder()).retrieve(
+        "cloud", owner_id=OWNER, documents=[make_document()], top_k=3
+    )
+
+    assert [chunk.id for chunk in result.chunks] == ["inside"]
+    assert result.summary is not None
+    assert result.summary.lexical_candidates == 0
+    assert result.summary.vector_candidates == 1
+
+
+def test_finalize_summary_marks_empty_final_evidence_uncertain() -> None:
+    summary = RetrievalSummary(
+        lexical_candidates=1,
+        vector_candidates=2,
+        unembedded_chunks=0,
+        degraded=False,
+        insufficient_evidence=False,
+        relevance_status="relevant",
+    )
+
+    finalized = finalize_retrieval_summary(summary, final_evidence_count=0)
+
+    assert finalized is not None
+    assert finalized.relevance_status == "uncertain"
+    assert finalized.insufficient_evidence is False
+
+
+def test_finalize_summary_marks_non_empty_final_evidence_relevant() -> None:
+    summary = RetrievalSummary(
+        lexical_candidates=0,
+        vector_candidates=1,
+        unembedded_chunks=0,
+        degraded=False,
+        insufficient_evidence=False,
+        relevance_status="uncertain",
+    )
+
+    finalized = finalize_retrieval_summary(summary, final_evidence_count=1)
+
+    assert finalized is not None
+    assert finalized.relevance_status == "relevant"
+    assert finalized.insufficient_evidence is False
+
+
+def test_finalize_summary_preserves_genuine_insufficient_evidence() -> None:
+    summary = RetrievalSummary(
+        lexical_candidates=0,
+        vector_candidates=0,
+        unembedded_chunks=0,
+        degraded=False,
+        insufficient_evidence=True,
+        relevance_status="none",
+    )
+
+    finalized = finalize_retrieval_summary(summary, final_evidence_count=0)
+
+    assert finalized is not None
+    assert finalized.relevance_status == "none"
+    assert finalized.insufficient_evidence is True
+
+
 def test_hybrid_order_is_stable_across_repeated_calls() -> None:
     catalog = InMemoryVectorCatalog()
     for index in range(1, 5):
@@ -201,8 +321,13 @@ def test_golden_dataset_respects_scope_attribution_and_insufficient_evidence() -
     assert report["insufficient_evidence_correct"] == report["cases"]
 
 
-def test_golden_dataset_abstains_on_unverified_vector_only_candidates() -> None:
+def test_golden_dataset_retrieves_semantic_match_and_abstains_on_irrelevant_query() -> None:
     report = evaluate(load_dataset())
+    semantic = next(
+        case
+        for case in report["case_results"]
+        if case["id"] == "semantic-limited-overlap"
+    )
     irrelevant = next(
         case for case in report["case_results"] if case["id"] == "irrelevant-query"
     )
@@ -212,9 +337,13 @@ def test_golden_dataset_abstains_on_unverified_vector_only_candidates() -> None:
         if case["id"] == "unsupported-lexical-overlap"
     )
 
+    assert semantic["returned"]["hybrid"] == ["ra-2", "ra-5"]
+    assert semantic["relevance_status"] == "relevant"
+    assert semantic["abstained"] is False
     assert irrelevant["returned"]["hybrid"] == []
     assert irrelevant["relevance_status"] == "uncertain"
     assert irrelevant["abstained"] is True
-    assert lexical_overlap["returned"]["hybrid"] == ["ra-2"]
+    assert lexical_overlap["returned"]["hybrid"] == ["ra-2", "ra-5"]
     assert lexical_overlap["abstained"] is False
+    # One case exposes two AWS passages, but neither establishes employment.
     assert report["unsupported_query_evidence_exposure_rate"] == 0.2

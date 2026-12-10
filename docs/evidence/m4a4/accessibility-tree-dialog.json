@@ -1,0 +1,5503 @@
+[
+  {
+    "nodeId": "3640",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "RootWebArea"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 144
+    },
+    "name": {
+      "type": "computedString",
+      "value": "SkillBridge AI",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "SkillBridge AI"
+          },
+          "nativeSource": "title"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "focused",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "url",
+        "value": {
+          "type": "string",
+          "value": "http://127.0.0.1:5173/"
+        }
+      }
+    ],
+    "childIds": [
+      "3660"
+    ],
+    "backendDOMNodeId": 3640,
+    "frameId": "A251C2DF2DDEB727122A059A80A07F64"
+  },
+  {
+    "nodeId": "3660",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3640",
+    "childIds": [
+      "3661"
+    ],
+    "backendDOMNodeId": 3660
+  },
+  {
+    "nodeId": "3661",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3660",
+    "childIds": [
+      "3641"
+    ],
+    "backendDOMNodeId": 3661
+  },
+  {
+    "nodeId": "3641",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "generic"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 88
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3661",
+    "childIds": [
+      "3662"
+    ],
+    "backendDOMNodeId": 3641
+  },
+  {
+    "nodeId": "3662",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "main"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 118
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3641",
+    "childIds": [
+      "3663",
+      "3642",
+      "3707",
+      "4175",
+      "3656",
+      "3732",
+      "4187"
+    ],
+    "backendDOMNodeId": 3662
+  },
+  {
+    "nodeId": "3663",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "sectionheader"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 95
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3662",
+    "childIds": [
+      "3665",
+      "3666",
+      "3668",
+      "3670"
+    ],
+    "backendDOMNodeId": 3663
+  },
+  {
+    "nodeId": "3642",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "region"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 143
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your documents",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Your documents"
+          },
+          "attribute": "aria-labelledby",
+          "attributeValue": {
+            "type": "idrefList",
+            "value": "documents-heading",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3643,
+                "idref": "documents-heading",
+                "text": "Your documents"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3643,
+              "idref": "documents-heading",
+              "text": "Your documents"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3662",
+    "childIds": [
+      "3643",
+      "3675"
+    ],
+    "backendDOMNodeId": 3642
+  },
+  {
+    "nodeId": "3707",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "region"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 143
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Run analysis",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "value": {
+            "type": "computedString",
+            "value": "Run analysis"
+          },
+          "attribute": "aria-label",
+          "attributeValue": {
+            "type": "string",
+            "value": "Run analysis"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3662",
+    "childIds": [
+      "3708",
+      "3715"
+    ],
+    "backendDOMNodeId": 3707
+  },
+  {
+    "nodeId": "4175",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "status"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 159
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "live",
+        "value": {
+          "type": "token",
+          "value": "polite"
+        }
+      },
+      {
+        "name": "atomic",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      {
+        "name": "relevant",
+        "value": {
+          "type": "tokenList",
+          "value": "additions text"
+        }
+      }
+    ],
+    "parentId": "3662",
+    "childIds": [
+      "4176"
+    ],
+    "backendDOMNodeId": 4175
+  },
+  {
+    "nodeId": "3656",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "region"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 143
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about the selected job",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Ask about the selected job"
+          },
+          "attribute": "aria-labelledby",
+          "attributeValue": {
+            "type": "idrefList",
+            "value": "chat-heading",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3657,
+                "idref": "chat-heading",
+                "text": "Ask about the selected job"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3657,
+              "idref": "chat-heading",
+              "text": "Ask about the selected job"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3662",
+    "childIds": [
+      "3657",
+      "3722",
+      "4181",
+      "3726"
+    ],
+    "backendDOMNodeId": 3656
+  },
+  {
+    "nodeId": "3732",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "sectionfooter"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 86
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3662",
+    "childIds": [
+      "3733"
+    ],
+    "backendDOMNodeId": 3732
+  },
+  {
+    "nodeId": "4187",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "generic"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 88
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3662",
+    "childIds": [
+      "4183"
+    ],
+    "backendDOMNodeId": 4187
+  },
+  {
+    "nodeId": "3665",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "SKILLBRIDGE AI",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "SKILLBRIDGE AI"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3663",
+    "childIds": [
+      "-1000003881"
+    ],
+    "backendDOMNodeId": 3665
+  },
+  {
+    "nodeId": "3666",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Understand your fit. Discover your next steps.",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Understand your fit. Discover your next steps."
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 1
+        }
+      }
+    ],
+    "parentId": "3663",
+    "childIds": [
+      "3667"
+    ],
+    "backendDOMNodeId": 3666
+  },
+  {
+    "nodeId": "3668",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3663",
+    "childIds": [
+      "3669"
+    ],
+    "backendDOMNodeId": 3668
+  },
+  {
+    "nodeId": "3670",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3663",
+    "childIds": [
+      "3671"
+    ],
+    "backendDOMNodeId": 3670
+  },
+  {
+    "nodeId": "3643",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your documents",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Your documents"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "3642",
+    "childIds": [
+      "3672"
+    ],
+    "backendDOMNodeId": 3643
+  },
+  {
+    "nodeId": "3675",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3642",
+    "childIds": [
+      "3644",
+      "3650"
+    ],
+    "backendDOMNodeId": 3675
+  },
+  {
+    "nodeId": "3644",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "region"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 143
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Resume"
+          },
+          "attribute": "aria-labelledby",
+          "attributeValue": {
+            "type": "idrefList",
+            "value": "resume-heading",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3645,
+                "idref": "resume-heading",
+                "text": "Resume"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3645,
+              "idref": "resume-heading",
+              "text": "Resume"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3675",
+    "childIds": [
+      "3645",
+      "3677",
+      "3679",
+      "3646",
+      "3682",
+      "3648",
+      "3734"
+    ],
+    "backendDOMNodeId": 3644
+  },
+  {
+    "nodeId": "3650",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "region"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 143
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Job description",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Job description"
+          },
+          "attribute": "aria-labelledby",
+          "attributeValue": {
+            "type": "idrefList",
+            "value": "jobs-heading",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3651,
+                "idref": "jobs-heading",
+                "text": "Job description"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3651,
+              "idref": "jobs-heading",
+              "text": "Job description"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3675",
+    "childIds": [
+      "3651",
+      "3692",
+      "3695",
+      "3652",
+      "3698",
+      "3654",
+      "4177"
+    ],
+    "backendDOMNodeId": 3650
+  },
+  {
+    "nodeId": "3708",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3707",
+    "childIds": [
+      "3709",
+      "3712"
+    ],
+    "backendDOMNodeId": 3708
+  },
+  {
+    "nodeId": "3709",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Selected job: none",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Selected job: none"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "3708",
+    "childIds": [
+      "3710",
+      "3711"
+    ],
+    "backendDOMNodeId": 3709
+  },
+  {
+    "nodeId": "3712",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3708",
+    "childIds": [
+      "3713",
+      "3714"
+    ],
+    "backendDOMNodeId": 3712
+  },
+  {
+    "nodeId": "3715",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Analyze selected job",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "nativeSource": "label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Analyze selected job"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "disabled",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      }
+    ],
+    "parentId": "3707",
+    "childIds": [
+      "3716"
+    ],
+    "backendDOMNodeId": 3715
+  },
+  {
+    "nodeId": "4176",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Deleted sample-job.txt.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Deleted sample-job.txt."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4175",
+    "childIds": [
+      "-1000003917"
+    ],
+    "backendDOMNodeId": 4176
+  },
+  {
+    "nodeId": "3657",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about the selected job",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Ask about the selected job"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "3656",
+    "childIds": [
+      "3720",
+      "3721"
+    ],
+    "backendDOMNodeId": 3657
+  },
+  {
+    "nodeId": "3722",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3656",
+    "childIds": [
+      "3723"
+    ],
+    "backendDOMNodeId": 3722
+  },
+  {
+    "nodeId": "4181",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3656",
+    "childIds": [
+      "4182"
+    ],
+    "backendDOMNodeId": 4181
+  },
+  {
+    "nodeId": "3726",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "form"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 87
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3656",
+    "childIds": [
+      "3727",
+      "3658",
+      "3730"
+    ],
+    "backendDOMNodeId": 3726
+  },
+  {
+    "nodeId": "3733",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Candidate-facing guidance only. SkillBridge AI does not make hiring decisions.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Candidate-facing guidance only. SkillBridge AI does not make hiring decisions."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3732",
+    "childIds": [
+      "-1000003912"
+    ],
+    "backendDOMNodeId": 3733
+  },
+  {
+    "nodeId": "4183",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "dialog"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 35
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete “sample-resume.txt”?",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Delete “sample-resume.txt”?"
+          },
+          "attribute": "aria-labelledby",
+          "attributeValue": {
+            "type": "idrefList",
+            "value": "delete-dialog-title",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 4184,
+                "idref": "delete-dialog-title",
+                "text": "Delete “sample-resume.txt”?"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "description": {
+      "type": "computedString",
+      "value": "This removes the resume from the backend and clears any analysis or chat that uses it. This cannot be undone."
+    },
+    "properties": [
+      {
+        "name": "modal",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      {
+        "name": "describedby",
+        "value": {
+          "type": "idrefList",
+          "value": "delete-dialog-description",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 4185,
+              "idref": "delete-dialog-description"
+            }
+          ]
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 4184,
+              "idref": "delete-dialog-title",
+              "text": "Delete “sample-resume.txt”?"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "4187",
+    "childIds": [
+      "4184",
+      "4185",
+      "4194"
+    ],
+    "backendDOMNodeId": 4183
+  },
+  {
+    "nodeId": "-1000003881",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "SKILLBRIDGE AI"
+    },
+    "properties": [],
+    "parentId": "3665",
+    "childIds": []
+  },
+  {
+    "nodeId": "3667",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Understand your fit. Discover your next steps.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Understand your fit. Discover your next steps."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3666",
+    "childIds": [
+      "-1000003882",
+      "-1000003883",
+      "-1000003884"
+    ],
+    "backendDOMNodeId": 3667
+  },
+  {
+    "nodeId": "3669",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Compare one resume with multiple job descriptions for career preparation.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Compare one resume with multiple job descriptions for career preparation."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3668",
+    "childIds": [
+      "-1000003885"
+    ],
+    "backendDOMNodeId": 3669
+  },
+  {
+    "nodeId": "3671",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, not AI; the active result mode is shown after analysis.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, not AI; the active result mode is shown after analysis."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3670",
+    "childIds": [
+      "-1000003886",
+      "-1000003887"
+    ],
+    "backendDOMNodeId": 3671
+  },
+  {
+    "nodeId": "3672",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your documents",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Your documents"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3643",
+    "childIds": [
+      "-1000003888"
+    ],
+    "backendDOMNodeId": 3672
+  },
+  {
+    "nodeId": "3645",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Resume"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "3644",
+    "childIds": [
+      "3676"
+    ],
+    "backendDOMNodeId": 3645
+  },
+  {
+    "nodeId": "3677",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3644",
+    "childIds": [
+      "3678"
+    ],
+    "backendDOMNodeId": 3677
+  },
+  {
+    "nodeId": "3679",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "LabelText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 104
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3644",
+    "childIds": [
+      "3680",
+      "3681"
+    ],
+    "backendDOMNodeId": 3679
+  },
+  {
+    "nodeId": "3646",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload resume",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Upload resume"
+          },
+          "nativeSource": "labelfor",
+          "nativeSourceValue": {
+            "type": "nodeList",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3679,
+                "text": "Upload resume"
+              }
+            ]
+          }
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Choose File"
+          },
+          "attribute": "value",
+          "superseded": true
+        },
+        {
+          "type": "contents",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "value": {
+      "type": "string",
+      "value": "No file chosen"
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3679,
+              "text": "Upload resume"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3644",
+    "childIds": [],
+    "backendDOMNodeId": 3646
+  },
+  {
+    "nodeId": "3682",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "LabelText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 104
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3644",
+    "childIds": [
+      "3683",
+      "3684"
+    ],
+    "backendDOMNodeId": 3682
+  },
+  {
+    "nodeId": "3648",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "combobox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 209
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select resume",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Select resume"
+          },
+          "nativeSource": "labelfor",
+          "nativeSourceValue": {
+            "type": "nodeList",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3682,
+                "text": "Select resume"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "value": {
+      "type": "string",
+      "value": "sample-resume.txt"
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "hasPopup",
+        "value": {
+          "type": "token",
+          "value": "menu"
+        }
+      },
+      {
+        "name": "expanded",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": false
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3682,
+              "text": "Select resume"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3644",
+    "childIds": [
+      "3685"
+    ],
+    "backendDOMNodeId": 3648
+  },
+  {
+    "nodeId": "3734",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "list"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 111
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3644",
+    "childIds": [
+      "3735"
+    ],
+    "backendDOMNodeId": 3734
+  },
+  {
+    "nodeId": "3651",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Job description",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Job description"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "3650",
+    "childIds": [
+      "3691"
+    ],
+    "backendDOMNodeId": 3651
+  },
+  {
+    "nodeId": "3692",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3650",
+    "childIds": [
+      "3693",
+      "3694"
+    ],
+    "backendDOMNodeId": 3692
+  },
+  {
+    "nodeId": "3695",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "LabelText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 104
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3650",
+    "childIds": [
+      "3696",
+      "3697"
+    ],
+    "backendDOMNodeId": 3695
+  },
+  {
+    "nodeId": "3652",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload job description",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Upload job description"
+          },
+          "nativeSource": "labelfor",
+          "nativeSourceValue": {
+            "type": "nodeList",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3695,
+                "text": "Upload job description"
+              }
+            ]
+          }
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Choose File"
+          },
+          "attribute": "value",
+          "superseded": true
+        },
+        {
+          "type": "contents",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "value": {
+      "type": "string",
+      "value": "No file chosen"
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3695,
+              "text": "Upload job description"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3650",
+    "childIds": [],
+    "backendDOMNodeId": 3652
+  },
+  {
+    "nodeId": "3698",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "LabelText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 104
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3650",
+    "childIds": [
+      "3699",
+      "3700"
+    ],
+    "backendDOMNodeId": 3698
+  },
+  {
+    "nodeId": "3654",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "combobox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 209
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select job description",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Select job description"
+          },
+          "nativeSource": "labelfor",
+          "nativeSourceValue": {
+            "type": "nodeList",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3698,
+                "text": "Select job description"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "value": {
+      "type": "string",
+      "value": "Select a document"
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "hasPopup",
+        "value": {
+          "type": "token",
+          "value": "menu"
+        }
+      },
+      {
+        "name": "expanded",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": false
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3698,
+              "text": "Select job description"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3650",
+    "childIds": [
+      "3701"
+    ],
+    "backendDOMNodeId": 3654
+  },
+  {
+    "nodeId": "4177",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3650",
+    "childIds": [
+      "4178",
+      "4179",
+      "4180"
+    ],
+    "backendDOMNodeId": 4177
+  },
+  {
+    "nodeId": "3710",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Selected job: ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Selected job: "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3709",
+    "childIds": [
+      "-1000003873"
+    ],
+    "backendDOMNodeId": 3710
+  },
+  {
+    "nodeId": "3711",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "none",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "none"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3709",
+    "childIds": [
+      "-1000003874"
+    ],
+    "backendDOMNodeId": 3711
+  },
+  {
+    "nodeId": "3713",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume: ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Resume: "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3712",
+    "childIds": [
+      "-1000003875"
+    ],
+    "backendDOMNodeId": 3713
+  },
+  {
+    "nodeId": "3714",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "sample-resume.txt"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3712",
+    "childIds": [
+      "-1000003876"
+    ],
+    "backendDOMNodeId": 3714
+  },
+  {
+    "nodeId": "3716",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Analyze selected job",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Analyze selected job"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3715",
+    "childIds": [
+      "-1000003856"
+    ],
+    "backendDOMNodeId": 3716
+  },
+  {
+    "nodeId": "-1000003917",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Deleted sample-job.txt."
+    },
+    "properties": [],
+    "parentId": "4176",
+    "childIds": []
+  },
+  {
+    "nodeId": "3720",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Ask about "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3657",
+    "childIds": [
+      "-1000003878"
+    ],
+    "backendDOMNodeId": 3720
+  },
+  {
+    "nodeId": "3721",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "the selected job",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "the selected job"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3657",
+    "childIds": [
+      "-1000003879"
+    ],
+    "backendDOMNodeId": 3721
+  },
+  {
+    "nodeId": "3723",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3722",
+    "childIds": [
+      "-1000003909"
+    ],
+    "backendDOMNodeId": 3723
+  },
+  {
+    "nodeId": "4182",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Analyze the selected job and resume before asking a question.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Analyze the selected job and resume before asking a question."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4181",
+    "childIds": [
+      "-1000003918"
+    ],
+    "backendDOMNodeId": 4182
+  },
+  {
+    "nodeId": "3727",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "LabelText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 104
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3726",
+    "childIds": [
+      "3728"
+    ],
+    "backendDOMNodeId": 3727
+  },
+  {
+    "nodeId": "3658",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "textbox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 170
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your question",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "value": {
+            "type": "computedString",
+            "value": "Your question"
+          },
+          "nativeSource": "labelfor",
+          "nativeSourceValue": {
+            "type": "nodeList",
+            "relatedNodes": [
+              {
+                "backendDOMNodeId": 3727,
+                "text": "Your question"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        },
+        {
+          "type": "placeholder",
+          "attribute": "placeholder",
+          "superseded": true
+        },
+        {
+          "type": "placeholder",
+          "attribute": "aria-placeholder",
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "editable",
+        "value": {
+          "type": "token",
+          "value": "plaintext"
+        }
+      },
+      {
+        "name": "settable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "multiline",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      {
+        "name": "readonly",
+        "value": {
+          "type": "boolean",
+          "value": false
+        }
+      },
+      {
+        "name": "required",
+        "value": {
+          "type": "boolean",
+          "value": false
+        }
+      },
+      {
+        "name": "labelledby",
+        "value": {
+          "type": "nodeList",
+          "relatedNodes": [
+            {
+              "backendDOMNodeId": 3727,
+              "text": "Your question"
+            }
+          ]
+        }
+      }
+    ],
+    "parentId": "3726",
+    "childIds": [
+      "3729"
+    ],
+    "backendDOMNodeId": 3658
+  },
+  {
+    "nodeId": "3730",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask question",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "nativeSource": "label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Ask question"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "disabled",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      }
+    ],
+    "parentId": "3726",
+    "childIds": [
+      "3731"
+    ],
+    "backendDOMNodeId": 3730
+  },
+  {
+    "nodeId": "-1000003912",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Candidate-facing guidance only. SkillBridge AI does not make hiring decisions."
+    },
+    "properties": [],
+    "parentId": "3733",
+    "childIds": []
+  },
+  {
+    "nodeId": "4184",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "heading"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 96
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete “sample-resume.txt”?",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete “sample-resume.txt”?"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 2
+        }
+      }
+    ],
+    "parentId": "4183",
+    "childIds": [
+      "4188",
+      "4189",
+      "4190"
+    ],
+    "backendDOMNodeId": 4184
+  },
+  {
+    "nodeId": "4185",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4183",
+    "childIds": [
+      "4191",
+      "4192",
+      "4193"
+    ],
+    "backendDOMNodeId": 4185
+  },
+  {
+    "nodeId": "4194",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "4183",
+    "childIds": [
+      "4186",
+      "4196"
+    ],
+    "backendDOMNodeId": 4194
+  },
+  {
+    "nodeId": "4186",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Cancel",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "nativeSource": "label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Cancel"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "focused",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      }
+    ],
+    "parentId": "4194",
+    "childIds": [
+      "4195"
+    ],
+    "backendDOMNodeId": 4186
+  },
+  {
+    "nodeId": "4196",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete document",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "relatedElement",
+          "nativeSource": "label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete document"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      }
+    ],
+    "parentId": "4194",
+    "childIds": [
+      "4197"
+    ],
+    "backendDOMNodeId": 4196
+  },
+  {
+    "nodeId": "-1000003882",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Understand your fit. "
+    },
+    "properties": [],
+    "parentId": "3667",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003883",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Discover your next "
+    },
+    "properties": [],
+    "parentId": "3667",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003884",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "steps."
+    },
+    "properties": [],
+    "parentId": "3667",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003885",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Compare one resume with multiple job descriptions for career preparation."
+    },
+    "properties": [],
+    "parentId": "3669",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003886",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, "
+    },
+    "properties": [],
+    "parentId": "3671",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003887",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "not AI; the active result mode is shown after analysis."
+    },
+    "properties": [],
+    "parentId": "3671",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003888",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your documents"
+    },
+    "properties": [],
+    "parentId": "3672",
+    "childIds": []
+  },
+  {
+    "nodeId": "3676",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Resume"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3645",
+    "childIds": [
+      "-1000003889"
+    ],
+    "backendDOMNodeId": 3676
+  },
+  {
+    "nodeId": "3678",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload PDF, DOCX, or UTF-8 TXT.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Upload PDF, DOCX, or UTF-8 TXT."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3677",
+    "childIds": [
+      "-1000003890"
+    ],
+    "backendDOMNodeId": 3678
+  },
+  {
+    "nodeId": "3680",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Upload "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3679",
+    "childIds": [
+      "-1000003891"
+    ],
+    "backendDOMNodeId": 3680
+  },
+  {
+    "nodeId": "3681",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "resume"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3679",
+    "childIds": [
+      "-1000003892"
+    ],
+    "backendDOMNodeId": 3681
+  },
+  {
+    "nodeId": "3683",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Select "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3682",
+    "childIds": [
+      "-1000003893"
+    ],
+    "backendDOMNodeId": 3683
+  },
+  {
+    "nodeId": "3684",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "resume"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3682",
+    "childIds": [
+      "-1000003894"
+    ],
+    "backendDOMNodeId": 3684
+  },
+  {
+    "nodeId": "3685",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "MenuListPopup"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 128
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3648",
+    "childIds": [
+      "3686",
+      "3756"
+    ],
+    "backendDOMNodeId": 3685
+  },
+  {
+    "nodeId": "3735",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "listitem"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 115
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "level",
+        "value": {
+          "type": "integer",
+          "value": 1
+        }
+      }
+    ],
+    "parentId": "3734",
+    "childIds": [
+      "3736",
+      "3741",
+      "3743"
+    ],
+    "backendDOMNodeId": 3735
+  },
+  {
+    "nodeId": "3691",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Job description",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Job description"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3651",
+    "childIds": [
+      "-1000003896"
+    ],
+    "backendDOMNodeId": 3691
+  },
+  {
+    "nodeId": "3693",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload PDF, DOCX, or UTF-8 TXT. ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Upload PDF, DOCX, or UTF-8 TXT. "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3692",
+    "childIds": [
+      "-1000003897"
+    ],
+    "backendDOMNodeId": 3693
+  },
+  {
+    "nodeId": "3694",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload jobs one at a time; each remains available.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Upload jobs one at a time; each remains available."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3692",
+    "childIds": [
+      "-1000003898",
+      "-1000003899"
+    ],
+    "backendDOMNodeId": 3694
+  },
+  {
+    "nodeId": "3696",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Upload "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3695",
+    "childIds": [
+      "-1000003900"
+    ],
+    "backendDOMNodeId": 3696
+  },
+  {
+    "nodeId": "3697",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job description",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "job description"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3695",
+    "childIds": [
+      "-1000003901"
+    ],
+    "backendDOMNodeId": 3697
+  },
+  {
+    "nodeId": "3699",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Select "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3698",
+    "childIds": [
+      "-1000003902"
+    ],
+    "backendDOMNodeId": 3699
+  },
+  {
+    "nodeId": "3700",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job description",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "job description"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3698",
+    "childIds": [
+      "-1000003903"
+    ],
+    "backendDOMNodeId": 3700
+  },
+  {
+    "nodeId": "3701",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "MenuListPopup"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 128
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "attribute",
+          "attribute": "title"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3654",
+    "childIds": [
+      "3702"
+    ],
+    "backendDOMNodeId": 3701
+  },
+  {
+    "nodeId": "4178",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "No ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "No "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4177",
+    "childIds": [
+      "-1000003913"
+    ],
+    "backendDOMNodeId": 4178
+  },
+  {
+    "nodeId": "4179",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job descriptions",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "job descriptions"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4177",
+    "childIds": [
+      "-1000003914"
+    ],
+    "backendDOMNodeId": 4179
+  },
+  {
+    "nodeId": "4180",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": " yet. Upload a synthetic document to begin.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": " yet. Upload a synthetic document to begin."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4177",
+    "childIds": [
+      "-1000003915",
+      "-1000003916"
+    ],
+    "backendDOMNodeId": 4180
+  },
+  {
+    "nodeId": "-1000003873",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Selected job: "
+    },
+    "properties": [],
+    "parentId": "3710",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003874",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "none"
+    },
+    "properties": [],
+    "parentId": "3711",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003875",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume: "
+    },
+    "properties": [],
+    "parentId": "3713",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003876",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt"
+    },
+    "properties": [],
+    "parentId": "3714",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003856",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Analyze selected job"
+    },
+    "properties": [],
+    "parentId": "3716",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003878",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about "
+    },
+    "properties": [],
+    "parentId": "3720",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003879",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "the selected job"
+    },
+    "properties": [],
+    "parentId": "3721",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003909",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation."
+    },
+    "properties": [],
+    "parentId": "3723",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003918",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Analyze the selected job and resume before asking a question."
+    },
+    "properties": [],
+    "parentId": "4182",
+    "childIds": []
+  },
+  {
+    "nodeId": "3728",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your question",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Your question"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3727",
+    "childIds": [
+      "-1000003911"
+    ],
+    "backendDOMNodeId": 3728
+  },
+  {
+    "nodeId": "3729",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "generic"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 88
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "editable",
+        "value": {
+          "type": "token",
+          "value": "plaintext"
+        }
+      }
+    ],
+    "parentId": "3658",
+    "childIds": [],
+    "backendDOMNodeId": 3729
+  },
+  {
+    "nodeId": "3731",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask question",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Ask question"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3730",
+    "childIds": [
+      "-1000002592"
+    ],
+    "backendDOMNodeId": 3731
+  },
+  {
+    "nodeId": "4188",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete “",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete “"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4184",
+    "childIds": [
+      "-1000003928"
+    ],
+    "backendDOMNodeId": 4188
+  },
+  {
+    "nodeId": "4189",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "sample-resume.txt"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4184",
+    "childIds": [
+      "-1000003929"
+    ],
+    "backendDOMNodeId": 4189
+  },
+  {
+    "nodeId": "4190",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "”?",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "”?"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4184",
+    "childIds": [
+      "-1000003930"
+    ],
+    "backendDOMNodeId": 4190
+  },
+  {
+    "nodeId": "4191",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "This removes the ",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "This removes the "
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4185",
+    "childIds": [
+      "-1000003931"
+    ],
+    "backendDOMNodeId": 4191
+  },
+  {
+    "nodeId": "4192",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "resume"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4185",
+    "childIds": [
+      "-1000003932"
+    ],
+    "backendDOMNodeId": 4192
+  },
+  {
+    "nodeId": "4193",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": " from the backend and clears any analysis or chat that uses it. This cannot be undone.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": " from the backend and clears any analysis or chat that uses it. This cannot be undone."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4185",
+    "childIds": [
+      "-1000003933",
+      "-1000003934"
+    ],
+    "backendDOMNodeId": 4193
+  },
+  {
+    "nodeId": "4195",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Cancel",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Cancel"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4186",
+    "childIds": [
+      "-1000003935"
+    ],
+    "backendDOMNodeId": 4195
+  },
+  {
+    "nodeId": "4197",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete document",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete document"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "4196",
+    "childIds": [
+      "-1000003936"
+    ],
+    "backendDOMNodeId": 4197
+  },
+  {
+    "nodeId": "-1000003889",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume"
+    },
+    "properties": [],
+    "parentId": "3676",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003890",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload PDF, DOCX, or UTF-8 TXT."
+    },
+    "properties": [],
+    "parentId": "3678",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003891",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload "
+    },
+    "properties": [],
+    "parentId": "3680",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003892",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume"
+    },
+    "properties": [],
+    "parentId": "3681",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003893",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select "
+    },
+    "properties": [],
+    "parentId": "3683",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003894",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume"
+    },
+    "properties": [],
+    "parentId": "3684",
+    "childIds": []
+  },
+  {
+    "nodeId": "3686",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "option"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 127
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select a document",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Select a document"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "selected",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": false
+        }
+      }
+    ],
+    "parentId": "3685",
+    "childIds": [],
+    "backendDOMNodeId": 3686
+  },
+  {
+    "nodeId": "3756",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "option"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 127
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "sample-resume.txt"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "selected",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      }
+    ],
+    "parentId": "3685",
+    "childIds": [],
+    "backendDOMNodeId": 3756
+  },
+  {
+    "nodeId": "3736",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3735",
+    "childIds": [
+      "3737",
+      "3739"
+    ],
+    "backendDOMNodeId": 3736
+  },
+  {
+    "nodeId": "3737",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3736",
+    "childIds": [
+      "3738"
+    ],
+    "backendDOMNodeId": 3737
+  },
+  {
+    "nodeId": "3738",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "sample-resume.txt"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3737",
+    "childIds": [
+      "-1000002606"
+    ],
+    "backendDOMNodeId": 3738
+  },
+  {
+    "nodeId": "3739",
+    "ignored": true,
+    "ignoredReasons": [
+      {
+        "name": "uninteresting",
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    ],
+    "role": {
+      "type": "role",
+      "value": "none"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 0
+    },
+    "parentId": "3736",
+    "childIds": [
+      "3740"
+    ],
+    "backendDOMNodeId": 3739
+  },
+  {
+    "nodeId": "3740",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Resume"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3739",
+    "childIds": [
+      "-1000002607"
+    ],
+    "backendDOMNodeId": 3740
+  },
+  {
+    "nodeId": "3741",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "paragraph"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 133
+    },
+    "name": {
+      "type": "computedString",
+      "value": "",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3735",
+    "childIds": [
+      "3742"
+    ],
+    "backendDOMNodeId": 3741
+  },
+  {
+    "nodeId": "3743",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "button"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 9
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete sample-resume.txt",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "value": {
+            "type": "computedString",
+            "value": "Delete sample-resume.txt"
+          },
+          "attribute": "aria-label",
+          "attributeValue": {
+            "type": "string",
+            "value": "Delete sample-resume.txt"
+          }
+        },
+        {
+          "type": "relatedElement",
+          "superseded": true,
+          "nativeSource": "label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete"
+          },
+          "superseded": true
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "invalid",
+        "value": {
+          "type": "token",
+          "value": "false"
+        }
+      },
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      }
+    ],
+    "parentId": "3735",
+    "childIds": [
+      "3744"
+    ],
+    "backendDOMNodeId": 3743
+  },
+  {
+    "nodeId": "-1000003896",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Job description"
+    },
+    "properties": [],
+    "parentId": "3691",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003897",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload PDF, DOCX, or UTF-8 TXT. "
+    },
+    "properties": [],
+    "parentId": "3693",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003898",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload jobs one at a time; "
+    },
+    "properties": [],
+    "parentId": "3694",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003899",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "each remains available."
+    },
+    "properties": [],
+    "parentId": "3694",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003900",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Upload "
+    },
+    "properties": [],
+    "parentId": "3696",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003901",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job description"
+    },
+    "properties": [],
+    "parentId": "3697",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003902",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select "
+    },
+    "properties": [],
+    "parentId": "3699",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003903",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job description"
+    },
+    "properties": [],
+    "parentId": "3700",
+    "childIds": []
+  },
+  {
+    "nodeId": "3702",
+    "ignored": false,
+    "role": {
+      "type": "role",
+      "value": "option"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 127
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Select a document",
+      "sources": [
+        {
+          "type": "relatedElement",
+          "attribute": "aria-labelledby"
+        },
+        {
+          "type": "attribute",
+          "attribute": "aria-label"
+        },
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Select a document"
+          }
+        },
+        {
+          "type": "attribute",
+          "attribute": "title",
+          "superseded": true
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "focusable",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      },
+      {
+        "name": "selected",
+        "value": {
+          "type": "booleanOrUndefined",
+          "value": true
+        }
+      }
+    ],
+    "parentId": "3701",
+    "childIds": [],
+    "backendDOMNodeId": 3702
+  },
+  {
+    "nodeId": "-1000003913",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "No "
+    },
+    "properties": [],
+    "parentId": "4178",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003914",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "job descriptions"
+    },
+    "properties": [],
+    "parentId": "4179",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003915",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": " yet. Upload a synthetic document to "
+    },
+    "properties": [],
+    "parentId": "4180",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003916",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "begin."
+    },
+    "properties": [],
+    "parentId": "4180",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003911",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Your question"
+    },
+    "properties": [],
+    "parentId": "3728",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000002592",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Ask question"
+    },
+    "properties": [],
+    "parentId": "3731",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003928",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete “"
+    },
+    "properties": [],
+    "parentId": "4188",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003929",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt"
+    },
+    "properties": [],
+    "parentId": "4189",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003930",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "”?"
+    },
+    "properties": [],
+    "parentId": "4190",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003931",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "This removes the "
+    },
+    "properties": [],
+    "parentId": "4191",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003932",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "resume"
+    },
+    "properties": [],
+    "parentId": "4192",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003933",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": " from the backend and clears any analysis "
+    },
+    "properties": [],
+    "parentId": "4193",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003934",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "or chat that uses it. This cannot be undone."
+    },
+    "properties": [],
+    "parentId": "4193",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003935",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Cancel"
+    },
+    "properties": [],
+    "parentId": "4195",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003936",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete document"
+    },
+    "properties": [],
+    "parentId": "4197",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000002606",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "sample-resume.txt"
+    },
+    "properties": [],
+    "parentId": "3738",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000002607",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Resume"
+    },
+    "properties": [],
+    "parentId": "3740",
+    "childIds": []
+  },
+  {
+    "nodeId": "3742",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Vector indexing not enabled.",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Vector indexing not enabled."
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3741",
+    "childIds": [
+      "-1000003895"
+    ],
+    "backendDOMNodeId": 3742
+  },
+  {
+    "nodeId": "3744",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "StaticText"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 158
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete",
+      "sources": [
+        {
+          "type": "contents",
+          "value": {
+            "type": "computedString",
+            "value": "Delete"
+          }
+        }
+      ]
+    },
+    "properties": [],
+    "parentId": "3743",
+    "childIds": [
+      "-1000003868"
+    ],
+    "backendDOMNodeId": 3744
+  },
+  {
+    "nodeId": "-1000003895",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Vector indexing not enabled."
+    },
+    "properties": [],
+    "parentId": "3742",
+    "childIds": []
+  },
+  {
+    "nodeId": "-1000003868",
+    "ignored": false,
+    "role": {
+      "type": "internalRole",
+      "value": "InlineTextBox"
+    },
+    "chromeRole": {
+      "type": "internalRole",
+      "value": 101
+    },
+    "name": {
+      "type": "computedString",
+      "value": "Delete"
+    },
+    "properties": [],
+    "parentId": "3744",
+    "childIds": []
+  }
+]

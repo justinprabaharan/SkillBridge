@@ -208,7 +208,18 @@ class ChatClaim(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: NonEmptyText
+    source: Literal["resume", "job"]
+    # A positive claim quotes its support; an absence claim names the job term that the
+    # selected job description never mentions.
+    anchor: NonEmptyText | None = None
+    not_listed: NonEmptyText | None = None
     source_chunk_ids: list[StrictStr] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def exactly_one_support(self) -> "ChatClaim":
+        if (self.anchor is None) == (self.not_listed is None):
+            raise ValueError("A claim needs exactly one of anchor or not_listed.")
+        return self
 
 
 class ChatGenerationResponse(BaseModel):

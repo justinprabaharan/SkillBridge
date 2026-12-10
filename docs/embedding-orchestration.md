@@ -54,5 +54,6 @@ default.
 
 `EmbeddingOrchestrationService.embed_query` embeds one retrieval query with the
 same model, dimensions and validation as chunks (one request, no retries). With
-`RETRIEVAL_MODE=hybrid`, chat embeds each question. Vector-only candidates are
-not sent to generation until relevance is calibrated; see [rag.md](rag.md).
+`RETRIEVAL_MODE=hybrid`, chat embeds each question. Vector-only candidates can
+reach generation only when their cosine distance is below the calibrated 0.75
+ceiling; see [rag.md](rag.md).

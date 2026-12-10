@@ -378,6 +378,65 @@ def test_chunk_offsets_resolve_the_public_evidence_quote() -> None:
     assert result.requirements[0].evidence == "Built Python services"
 
 
+def test_document_global_offsets_resolve_from_the_cited_chunk_quote() -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": "Python",
+        "normalized_skill": "python",
+        "importance": "required",
+        "description": "Python services",
+        "classification": "full",
+        "evidence": "Python services",
+        "evidence_reference": {
+            "source_document_id": "r",
+            "chunk_id": "r-1",
+            "start_offset": 90,
+            "end_offset": 105,
+            "evidence_type": "direct",
+        },
+        "explanation": "Python is demonstrated.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "Built Python services; SQL",
+        "Python",
+        "r",
+        "j",
+    )
+    assert result.requirements[0].classification == "full"
+    assert result.requirements[0].evidence == "Built Python services; SQL"
+
+
+def test_out_of_range_offsets_without_a_unique_quote_are_rejected() -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": "Python",
+        "normalized_skill": "python",
+        "importance": "required",
+        "description": "Python services",
+        "classification": "full",
+        "evidence": "Invented project",
+        "evidence_reference": {
+            "source_document_id": "r",
+            "chunk_id": "r-1",
+            "start_offset": 90,
+            "end_offset": 105,
+            "evidence_type": "direct",
+        },
+        "explanation": "Python is demonstrated.",
+    }]
+    with pytest.raises(AnalysisOutputError) as exc_info:
+        analyze_documents(
+            StubProvider(json.dumps(data)),
+            "Built Python services; SQL",
+            "Python",
+            "r",
+            "j",
+        )
+    assert exc_info.value.diagnostics is not None
+    assert exc_info.value.diagnostics.json_error_category == "invalid_evidence"
+
+
 def test_evidence_reference_is_presented_as_a_complete_bullet() -> None:
     source = "- Built enterprise interfaces with Angular and TypeScript."
     data = referenced_response(

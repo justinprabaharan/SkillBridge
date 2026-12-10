@@ -18,8 +18,13 @@ _QUERY_STOP_WORDS = {
 }
 
 
+def lexical_tokens(text: str) -> list[str]:
+    """Tokenize text the same way lexical retrieval does, preserving order."""
+    return _TOKEN.findall(text.lower())
+
+
 def lexical_query_terms(query: str) -> set[str]:
-    return set(_TOKEN.findall(query.lower())) - _QUERY_STOP_WORDS
+    return set(lexical_tokens(query)) - _QUERY_STOP_WORDS
 
 
 def bm25_rank(query: str, candidates: list[Chunk], top_k: int) -> list[Chunk]:

@@ -288,7 +288,7 @@ def test_chat_rejects_analysis_after_persisted_version_changes(
             )
 
 
-def test_app_instances_isolate_ephemeral_state_and_preserve_postgres_documents(
+def test_analysis_state_survives_restart_and_serves_chat(
     monkeypatch: pytest.MonkeyPatch,
     postgres_engine: Engine,
     postgres_integration_url: SecretStr,
@@ -339,16 +339,13 @@ def test_app_instances_isolate_ephemeral_state_and_preserve_postgres_documents(
             )
             assert analysis_response.status_code == 200
             analysis = analysis_response.json()
-            assert state.analyses
-            assert state.document_versions
+            assert state.get_analysis(owner_id, resume["id"], job["id"]) is not None
+            assert state.document_revision(owner_id, resume["id"]) == 0
 
         assert first_catalog is not None
         assert first_state is not None
         assert first_pool is not None
         assert first_catalog.engine.pool is not first_pool
-        assert first_state.analyses == {}
-        assert first_state.document_versions == {}
-        assert first_state.analysis_versions == {}
         assert not hasattr(first_app.state, "catalog")
         assert not hasattr(first_app.state, "runtime")
 
@@ -358,11 +355,15 @@ def test_app_instances_isolate_ephemeral_state_and_preserve_postgres_documents(
             second_pool = second_app_catalog.engine.pool
             second_state: api.ApplicationState = second_app.state.runtime
             assert second_state is not first_state
-            assert second_state.analyses == {}
-            assert second_state.document_versions == {}
+            persisted = second_state.get_analysis(owner_id, resume["id"], job["id"])
+            assert persisted is not None
+            assert persisted.payload["generation_id"] == analysis["generation_id"]
+            assert second_state.document_revision(owner_id, resume["id"]) == 0
+            # Upload responses add per-document indexing status; the listing
+            # contract returns documents only, so compare the shared fields.
             assert second_client.get("/api/documents", headers=headers).json() == [
-                resume,
-                job,
+                {key: value for key, value in document.items() if key != "indexing"}
+                for document in (resume, job)
             ]
             chat = second_client.post(
                 "/api/chat",
@@ -374,7 +375,8 @@ def test_app_instances_isolate_ephemeral_state_and_preserve_postgres_documents(
                     "analysis": analysis,
                 },
             )
-            assert chat.status_code == 409
+            assert chat.status_code == 200
+            assert chat.json()["answer"]
 
         assert second_catalog is not None
         assert second_pool is not None
@@ -409,7 +411,8 @@ def test_alembic_migration_installs_expected_schema_and_vector_extension(
                     WHERE table_schema = 'public'
                       AND table_name IN (
                           'documents', 'document_versions', 'document_chunks',
-                          'embeddings', 'embedding_operations'
+                          'embeddings', 'embedding_operations', 'analyses',
+                          'document_revisions'
                       )
                     """
                 )
@@ -428,7 +431,7 @@ def test_alembic_migration_installs_expected_schema_and_vector_extension(
             )
         ).scalar_one()
 
-    assert revision == "001_stage3a"
+    assert revision == "002_analysis_state"
     assert extension == "vector"
     assert tables == {
         "documents",
@@ -436,6 +439,8 @@ def test_alembic_migration_installs_expected_schema_and_vector_extension(
         "document_chunks",
         "embeddings",
         "embedding_operations",
+        "analyses",
+        "document_revisions",
     }
     assert vector_type == "vector(1024)"
 

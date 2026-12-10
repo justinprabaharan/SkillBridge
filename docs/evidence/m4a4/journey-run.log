@@ -1,0 +1,42 @@
+STEP 1 heading: Understand your fit. Discover your next steps.
+STEP 1 empty notice: No documents are loaded. This local demo keeps documents, analyses, and chat state in backend process memory, so they are lost when the backend restarts. If you just restarted it, this empty list is expected: upload the three synthetic files again.
+PASS STEP 1 no error alert on first load
+STEP 2 resume select value set: true
+STEP 4 job options: ["Select a document","sample-job.txt","sample-job-2.txt"]
+PASS STEP 4 both jobs remain listed and selectable :: options=3
+PASS STEP 4 new job is selected
+PASS STEP 3-5 three documents present
+PASS STEP 3-5 each document shows vector indexing disabled
+PASS STEP 9 no retry control is offered
+STEP 6 selected job heading: Selected job: sample-job.txt
+STEP 6 results mode label: LOCAL MOCK PREVIEW | Literal text comparison |  | Based on sample-resume.txt and sample-job.txt.
+PASS STEP 6 mock label present
+PASS STEP 6 no percentage shown
+PASS STEP 6 synthetic/deterministic wording
+PASS STEP 6 no hiring/employability claim
+PASS STEP 6 result bound to first job
+STEP 7 chat label: Illustrative mock response for sample-job.txt
+PASS STEP 7 labelled as illustrative mock
+PASS STEP 7 preview wording not an AI answer
+PASS STEP 7 no citation claim when cited_chunk_ids is empty
+PASS STEP 7 retrieved excerpts kept under a disclosure
+PASS STEP 7 retrieval block absent in lexical mode
+PASS STEP 7 no Cited badge fabricated
+STEP 7 retrieved excerpt count: 6
+PASS STEP 8 previous result and chat cleared
+PASS STEP 8 chat blocked until analysis
+PASS STEP 9 result bound to second job
+STEP 9 second analysis heading: Literal text comparison
+PASS STEP 10 chat answer names the second job
+STEP 12 documents before delete: 3
+PASS STEP 12a dialog names the file
+PASS STEP 12a dialog explains the consequence
+PASS STEP 12a cancelling keeps the document
+STEP 12b remaining job options: ["Select a document","sample-job.txt"]
+PASS STEP 12b deleted document removed and other job retained
+PASS STEP 12b selected job cleared after its deletion
+PASS STEP 12b results and chat cleared after deletion
+STEP 18 error alert: The document could not be processed. Check that it contains readable text, is not encrypted, is a valid PDF, DOCX, or UTF-8 TXT file, and does not exceed the backend's document limits.
+PASS STEP 18 invalid PDF shows actionable 422 guidance
+PASS STEP 18 demo state not corrupted
+JOURNEY_RESULT: ALL CHECKS PASSED
