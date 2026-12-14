@@ -1,5 +1,21 @@
 # M4a: Verified synthetic demo path
 
+> **Historical specification and evidence record.** This document was written against commit `3155a84` on 2026-12-07. Its baseline measurements and "not run" labels describe that baseline, not the current repository. Current status and current commands live in [README.md](../README.md), [rag.md](rag.md), and [evaluation.md](evaluation.md).
+>
+> Post-baseline changes that supersede individual baseline statements:
+>
+> | Topic | Baseline in this document | Current state |
+> | --- | --- | --- |
+> | Repository HEAD | `3155a84` (2026-12-07) | `7c810d5` (2026-12-14) |
+> | Backend tests | 584 passed, 50 skipped | 721 passed, 66 skipped |
+> | mypy | 24 errors in 5 files | 0 errors; narrow third-party import overrides in `backend/pyproject.toml` |
+> | Frontend tests | 5 passed | 28 passed |
+> | Analysis/revision persistence | process-local at baseline | durable in PostgreSQL mode (`002_analysis_state`) |
+> | Live Bedrock/Titan | optional, not run | bounded synthetic pilot recorded 2026-12-10; historical evidence, not re-run |
+> | Tracked review patch | present and untouched | removed as an unused review artifact |
+>
+> The M4a evidence appendices remain valid for the T0 mock-mode browser run they describe. They do not establish live AI behavior.
+
 Status: **Specification for owner review (M4a.1)**. This document defines the work; it does not implement it.
 
 | Item | Value |
@@ -155,7 +171,7 @@ The mypy result is a pre-existing baseline condition. M4a must not describe the 
 - The retrieval run reported lexical recall@3 `0.7143`, vector recall@3 `1.0`, hybrid recall@3 `0.7143`, source-attribution correctness `1.0`, zero forbidden chunks, zero duplicate chunks, and an unsupported-query evidence exposure rate of `0.2`. These are offline retrieval proxies, not model answer accuracy.
 - The chat result tests schema validation, source-ID membership, abstention, and prompt framing against fixed outputs. It does not prove live model quality.
 - No live Bedrock request was made for this baseline.
-- Published status in [rag.md](rag.md) already records live Titan embeddings and live grounded chat as **not run** because the AWS session had expired.
+- At the baseline, [rag.md](rag.md) recorded live Titan embeddings and live grounded chat as **not run** because the AWS session had expired. A later bounded synthetic run on 2026-12-10 is recorded in the current `rag.md` and evidence ledger.
 
 ### B.5 API smoke observation
 
@@ -188,9 +204,9 @@ This probe used an in-memory store and a loopback test transport. It is not brow
 2. The frontend has no component or browser test harness. `npm test` checks only the Vite loopback configuration.
 3. `GET /api/documents` returns full documents including chunks; the frontend deliberately maps them to `{id, filename, document_type}` and discards the rest.
 4. When a document of the same type is selected, the frontend sends `replaces_document_id` for it on the next upload. The backend validates that ID and invalidates analyses for it, but does **not** delete or supersede the earlier document. See D.5.
-5. Memory-mode documents and chunks live in backend process memory; analyses and version counters are always process-local. A backend restart loses them.
+5. At the baseline, memory-mode documents and chunks lived in backend process memory, and analyses and version counters were process-local; a backend restart lost them. PostgreSQL analysis/revision persistence was added after this baseline.
 6. Hybrid runtime mode requires PostgreSQL and `EMBEDDING_LIVE_EXECUTION_ENABLED=true`. Offline and PostgreSQL tests use fake embedding providers; the application path therefore implies live Titan calls.
-7. The repository contains `skillbridge-rag-review.patch`. M4a does not touch it.
+7. At the baseline the repository contained `skillbridge-rag-review.patch`. It was later removed as an unused review artifact after confirming that no supported code, test, or workflow referenced it.
 
 ---
 
@@ -864,7 +880,7 @@ M4a is complete only when:
 ### J.5 Change control
 
 - Application source, tests, fixtures, API contracts, schema, dependencies, configuration, and ADRs are unchanged by M4a.1.
-- `skillbridge-rag-review.patch` is unchanged.
+- `skillbridge-rag-review.patch` was unchanged at the M4a.1 baseline; it was later removed as an unused review artifact.
 - No environment variable or credential was changed.
 - No migration, live Bedrock call, live Titan call, or external embedding call was made.
 - This document is the only M4a.1 deliverable.

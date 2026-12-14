@@ -1,5 +1,7 @@
 # SkillBridge AI AWS demo procedure
 
+> **Status:** these are deployment assets and a procedure, not evidence of a current deployment. No AWS deployment or provisioning was performed for the assignment submission. Account-specific eligibility and cost figures below were recorded while authoring the procedure and must be re-checked with the read-only preflight script before use.
+
 Single EC2 instance running the existing Docker Compose stack, encrypted EBS for
 PostgreSQL/Redis, Systems Manager administration, Parameter Store configuration,
 CloudWatch logs, and a CloudFront HTTPS hostname. No custom domain, no IAM users,

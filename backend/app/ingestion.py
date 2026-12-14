@@ -28,6 +28,14 @@ COUNTING_STRATEGY = "unicode_word_piece_estimate_v1"
 BlockType = Literal[
     "heading", "paragraph", "list_item", "table_header", "table_row", "structured_record"
 ]
+SectionType = Literal[
+    "professional_experience",
+    "personal_projects",
+    "education",
+    "certifications",
+    "skills",
+    "other",
+]
 
 
 @dataclass(frozen=True)
@@ -77,7 +85,7 @@ class DocumentBlock:
     start_offset: int
     end_offset: int
     section: str | None = None
-    section_type: str | None = None
+    section_type: SectionType | None = None
     table_id: str | None = None
     table_row_index: int | None = None
     table_header: str | None = None
@@ -398,21 +406,21 @@ def _extract_docx(
                         else cells[index]
                         for index, _ in row_cells
                     )
-                    block_type = "table_row"
+                    block_type: BlockType = "table_row"
                     if any(cells[index] for index, _ in row_cells):
                         specs.append((row_text, block_type, table_id, row_index, header))
                     continue
 
                 for cell_index, cell in row_cells:
-                    paragraph_parts: list[str] = []
+                    cell_paragraph_parts: list[str] = []
                     for item in cell.iter_inner_content():
                         if isinstance(item, Paragraph):
                             text = " ".join(item.text.split())
                             if text:
-                                paragraph_parts.append(text)
+                                cell_paragraph_parts.append(text)
                             continue
-                        if paragraph_parts:
-                            cell_text = " ".join(paragraph_parts)
+                        if cell_paragraph_parts:
+                            cell_text = " ".join(cell_paragraph_parts)
                             label = (
                                 header_cells[cell_index]
                                 if cell_index < len(header_cells)
@@ -422,11 +430,11 @@ def _extract_docx(
                             specs.append(
                                 (row_text, "table_row", table_id, row_index, header)
                             )
-                            paragraph_parts.clear()
+                            cell_paragraph_parts.clear()
                         if isinstance(item, Table):
                             append_table(item)
-                    if paragraph_parts:
-                        cell_text = " ".join(paragraph_parts)
+                    if cell_paragraph_parts:
+                        cell_text = " ".join(cell_paragraph_parts)
                         label = (
                             header_cells[cell_index]
                             if cell_index < len(header_cells)
@@ -523,7 +531,7 @@ def _blocks_from_text(
     blocks: list[DocumentBlock] = []
     pdf_headings = heading_candidates or set()
     section: str | None = None
-    section_type: str | None = None
+    section_type: SectionType | None = None
     offset = 0
     lines = text.splitlines(keepends=True)
     for line in lines:
@@ -597,7 +605,7 @@ def _blocks_from_docx_specs(
 ) -> list[DocumentBlock]:
     blocks: list[DocumentBlock] = []
     section: str | None = None
-    section_type: str | None = None
+    section_type: SectionType | None = None
     offset = 0
     for index, (text, block_type, table_id, row_index, header) in enumerate(specs):
         if index:
@@ -638,7 +646,7 @@ def normalize_text(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text.replace("\x00", "")).strip()
 
 
-_SECTION_TYPES = {
+_SECTION_TYPES: dict[str, SectionType] = {
     "professional experience": "professional_experience",
     "work experience": "professional_experience",
     "employment": "professional_experience",
@@ -686,7 +694,7 @@ _SECTION_TYPES = {
 }
 
 
-def classify_section_heading(line: str) -> tuple[str, str] | None:
+def classify_section_heading(line: str) -> tuple[str, SectionType] | None:
     heading = line.split(":", 1)[0].strip().rstrip(":").strip()
     normalized = " ".join(re.sub(r"[^a-z0-9]+", " ", heading.casefold()).split())
     section_type = _SECTION_TYPES.get(normalized)
@@ -712,7 +720,7 @@ def chunk_text(
         legacy_size = chunk_size if chunk_size is not None else 900
         legacy_overlap = overlap if overlap is not None else 120
         return _chunk_text_legacy(
-            pages.pages if isinstance(pages, ExtractedDocument) else pages,
+            list(pages.pages) if isinstance(pages, ExtractedDocument) else pages,
             document_id,
             document_type,
             owner_id=owner_id,
@@ -802,7 +810,7 @@ class _ChunkSegment:
     start_offset: int
     end_offset: int
     section: str | None
-    section_type: str | None
+    section_type: SectionType | None
     block_type: str
     table_id: str | None = None
     table_row_index: int | None = None
@@ -814,7 +822,7 @@ def _collect_segments(blocks: tuple[DocumentBlock, ...]) -> list[_ChunkSegment]:
     current: _ChunkSegment | None = None
     pending_heading: DocumentBlock | None = None
     current_section: str | None = None
-    current_section_type: str | None = None
+    current_section_type: SectionType | None = None
 
     def flush() -> None:
         nonlocal current
@@ -1061,12 +1069,12 @@ def _chunk_text_legacy(
         raise ValueError("chunk_size must be positive and overlap must be smaller than chunk_size.")
     chunks: list[Chunk] = []
     current_section: str | None = None
-    current_section_type: str | None = None
+    current_section_type: SectionType | None = None
     for page_number, raw_text in pages:
         text = normalize_text(raw_text)
         if not text:
             continue
-        segments: list[tuple[int, int, str | None, str | None]] = []
+        segments: list[tuple[int, int, str | None, SectionType | None]] = []
         segment_start = 0
         section = current_section
         section_type = current_section_type

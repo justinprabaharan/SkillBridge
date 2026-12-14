@@ -1,5 +1,23 @@
 # Evaluation
 
+This document separates three kinds of evidence: offline deterministic checks, historical live-provider runs, and unmeasured model quality. Offline results can be reproduced without AWS; historical live results are dated observations on synthetic text, not claims about current provider access or general accuracy.
+
+## Scenario coverage
+
+The assignment-relevant scenarios map to existing deterministic fixtures. These are contract and scoring checks, not human-labelled model-quality measurements.
+
+| Scenario | Fixture coverage |
+| --- | --- |
+| Strong match | `analysis_golden.json` `professional-python`, `professional-pair`; retrieval cases `exact-lexical`, `mixed-lexical-semantic` |
+| Partial match | `analysis_golden.json` `personal-project`, `skills-only`, `mixed-evidence`; retrieval case `semantic-limited-overlap` |
+| Missing evidence | `analysis_golden.json` `missing-evidence`, `weighted-requirements`; chat case `empty-evidence-abstention` |
+| Irrelevant resume content | `analysis_golden.json` `injected-resume`; retrieval cases `irrelevant-query`, `unsupported-lexical-overlap` |
+| Conflicting requirements/evidence | retrieval case `conflicting-evidence`; retrieval case `rare-identifier-diffuse-embedding` |
+| Insufficient evidence | retrieval cases `irrelevant-query`, `unsupported-lexical-overlap`, `owner-isolation`; chat abstention and insufficient-evidence metadata cases |
+| Owner/version isolation | retrieval cases `owner-isolation`, `stale-version`; PostgreSQL integration tests (opt-in) |
+
+The 18-case arithmetic set, 10-case golden analysis set, 12-case retrieval set, and 5-case chat contract set therefore cover these scenarios without adding a redundant dataset that would require invented ground truth. A larger human-labelled set for classification accuracy, evidence relevance, and semantic entailment remains future work.
+
 ## Synthetic inputs and offline checks
 
 `backend/tests/fixtures/analysis_evaluation.json` contains 18 synthetic cases with expected requirements, classifications, scores, and rationales. From `backend`, run the default deterministic evaluator with:
@@ -8,7 +26,7 @@
 python -m scripts.evaluate_benchmark
 ```
 
-It checks score arithmetic against the fixed expected classifications and the application's scoring function. On 2026-12-03, all 18 arithmetic checks passed. This result does not measure whether a model identifies requirements correctly or produces accurate evidence or recommendations.
+It checks score arithmetic against the fixed expected classifications and the application's scoring function. On 2026-12-03, all 18 arithmetic checks passed; the same 18/18 result was re-verified on 2026-12-14. This result does not measure whether a model identifies requirements correctly or produces accurate evidence or recommendations.
 
 `backend/tests/fixtures/synthetic_five_case_grounding.json` contains five synthetic grounding cases. Offline tests use fixed provider responses to check that evidence resolves to the selected resume's canonical chunks and that unsupported evidence is not treated as proof. These tests validate application behavior, not live model quality.
 
@@ -22,7 +40,7 @@ python -m scripts.evaluate_benchmark --mode fake
 
 The separate `backend/tests/fixtures/analysis_golden.json` fixture contains 10 synthetic cases with independently specified expectations and fixed provider responses. The fake provider converts fixture quotes into chunk-local references. The runner uses the application's chunking, schema validation, evidence grounding, classification refinement, and scoring. It reports expected and actual classifications, scores, evidence sources, validation errors, and totals as reproducible JSON. It makes no AWS calls.
 
-The current results are 10/10 cases passed, with 8/8 score matches and 12/12 classification and provenance matches. The two rejection cases have no score or evidence to compare.
+The current results are 10/10 cases passed, with 8/8 score matches and 12/12 classification and provenance matches. Re-verified with the same result on 2026-12-14. The two rejection cases have no score or evidence to compare.
 
 | Case | Expected / actual classification | Expected / actual score | Evidence or outcome |
 | --- | --- | --- | --- |
@@ -47,7 +65,7 @@ From `backend`, run `python -m scripts.evaluate_retrieval`. It reads `backend/te
 
 The chunk and query vectors are hand-assigned over four topic axes. They stand in for embeddings, so the results measure ranking, fusion and scoping, not the quality of Titan embeddings. K is 3 per document; precision divides by the number of chunks returned.
 
-Seven cases name relevant chunks and are scored. Lexical matches are always eligible. A vector-only candidate is eligible when its cosine distance is below the calibrated 0.75 ceiling (see the calibration section below).
+Seven cases name relevant chunks and are scored. Lexical matches are always eligible. A vector-only candidate is eligible when its cosine distance is below the calibrated 0.75 ceiling (see the calibration section below). The table below was re-verified on 2026-12-14.
 
 | Mode | Recall@3 | Precision@3 | MRR | Hit rate |
 | --- | --- | --- | --- | --- |
@@ -72,7 +90,7 @@ No single ceiling separates all pairs: the AWS-certification hard negative at 0.
 
 ## Structured chat contract evaluation
 
-Run `python -m scripts.evaluate_chat` from `backend`. The five canned synthetic cases verify a supported citation, empty-evidence abstention, rejection of an unknown source ID, rejection of malformed schema output, and untrusted-passage framing. The offline result is 5/5 contract cases passed.
+Run `python -m scripts.evaluate_chat` from `backend`. The five canned synthetic cases verify a supported citation, empty-evidence abstention, rejection of an unknown source ID, rejection of malformed schema output, and untrusted-passage framing. The offline result is 5/5 contract cases passed; re-verified on 2026-12-14.
 
 | Case | Expected behavior | Result |
 | --- | --- | --- |

@@ -25,8 +25,6 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     embedding_live_execution_enabled: bool = False
     embedding_max_chunks_per_operation: int = Field(default=20, ge=1)
-    anthropic_api_key: str | None = None
-    anthropic_model_id: str | None = None
     max_upload_size_mb: int = Field(default=10, ge=1)
     max_pdf_pages: int = Field(default=100, ge=1)
     max_docx_expanded_size_bytes: int = Field(default=50 * 1024 * 1024, ge=1)

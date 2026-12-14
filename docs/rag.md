@@ -13,7 +13,7 @@ Chat retrieves evidence from the two selected documents and sends it to the LLM 
 | Hybrid fusion (RRF) and vector-only relevance gate | Implemented, offline and PostgreSQL integration tested |
 | Structured chat output and source-ID validation | Implemented, offline tested |
 | Indexing status and owner-scoped retry API | Implemented, offline tested |
-| Live Titan embeddings and live grounded chat | Live verified 2026-12-10 after the D-1/D-2 fixes (bounded synthetic pilot) |
+| Live Titan embeddings and live grounded chat | Live verified on 2026-12-10 after the D-1/D-2 fixes (bounded synthetic pilot); historical result, not re-run in this documentation pass |
 | ANN index (HNSW/IVFFlat) | Deferred |
 | Embedding backfill and re-embedding after a model change | Deferred |
 | Calibrated vector-only relevance threshold | Calibrated to 0.75 from live Titan distances; recorded in `docs/evidence/vector-threshold-calibration.json` |
@@ -29,7 +29,7 @@ Chat retrieves evidence from the two selected documents and sends it to the LLM 
 
 ## PostgreSQL and pgvector
 
-Migration `001_stage3a` creates the `vector` extension and the `documents`, `document_versions`, `document_chunks`, `embeddings` and `embedding_operations` tables. No new migration was needed for retrieval. Apply it from `backend` with `alembic upgrade head`; running it again is a no-op.
+Migration `001_stage3a` creates the `vector` extension and the `documents`, `document_versions`, `document_chunks`, `embeddings` and `embedding_operations` tables. No new migration was needed for retrieval. Migration `002_analysis_state` adds durable analyses and document-revision counters. Apply both from `backend` with `alembic upgrade head`; running it again is a no-op.
 
 Vector search is exact (no ANN index). Every query is filtered to one owner, one document and its current version, so it scans tens of rows, not the whole table. On synthetic data with 100 documents and 5,000 embeddings, the plan for one document used `ix_embeddings_version_model`, read 50 rows and ran in about 1.6 ms. HNSW with such selective filters can return fewer than `top_k` rows, so add one only when a single filtered scan grows to thousands of chunks, and then test `hnsw.iterative_scan`.
 
@@ -84,7 +84,7 @@ The question is capped at 2,000 characters, and retrieval sends at most three ex
 
 ## Structured analysis output
 
-Earlier live runs returned HTTP 502 for analysis. The recorded diagnosis was Markdown-fenced JSON, a 1,024-token output cap and evidence quotes that did not match the resume exactly. The code now extracts a single JSON object from a fence, defaults to 4,096 output tokens and temperature 0, and addresses evidence by chunk id and chunk-local offsets. Schema validation, `extra="forbid"` and evidence checks are unchanged. Tests cover valid, fenced, malformed, truncated, empty, missing-field and unexpected-field output, and provider errors. These fixes have not been re-run against live Bedrock in this milestone.
+Earlier live runs returned HTTP 502 for analysis. The recorded diagnosis was Markdown-fenced JSON, a 1,024-token output cap and evidence quotes that did not match the resume exactly. The code now extracts a single JSON object from a fence, defaults to 4,096 output tokens and temperature 0, and addresses evidence by chunk id and chunk-local offsets. Schema validation, `extra="forbid"` and evidence checks are unchanged. Tests cover valid, fenced, malformed, truncated, empty, missing-field and unexpected-field output, and provider errors. The bounded live run on 2026-12-10 passed structured analysis after these fixes; they were not re-run during this documentation pass.
 
 ## Commands
 
@@ -146,6 +146,6 @@ See [evaluation.md](evaluation.md) for the retrieval and structured-chat dataset
 - Lexical overlap can still be irrelevant to the asked claim. The offline set includes an unsupported employment question that exposes AWS passages based on "Amazon"; the evidence exposure rate is a retrieval proxy, not a measured model false-answer rate.
 - Documents that fail to embed can be retried individually; there is no batch backfill or re-embedding job.
 - Embedding is synchronous with upload and costs one request per chunk.
-- Analyses and version counters remain process-local.
+- Analyses and version counters are process-local in the default memory store. With `DOCUMENT_STORE=postgres`, migration `002_analysis_state` stores analyses and document revisions durably and they are shared across workers.
 - The retrieval evaluation uses hand-assigned vectors and measures fusion behaviour, not real embedding quality.
 - Live Bedrock embeddings and one bounded grounded-chat pilot are verified with synthetic text; broader chat quality and other models/regions are not.

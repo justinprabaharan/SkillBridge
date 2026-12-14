@@ -303,13 +303,13 @@ def _requirement_span(
     if terms:
         return _compound_span(terms, text, require_all=True)
     if _is_aws_requirement(requirement):
-        match = _AWS_SERVICE_PATTERN.search(text)
+        aws_match = _AWS_SERVICE_PATTERN.search(text)
         if (
-            match
+            aws_match
             and not _AWS_NEGATION_PATTERN.search(text)
-            and not _is_negated_mention(text, *match.span())
+            and not _is_negated_mention(text, *aws_match.span())
         ):
-            return match.span()
+            return aws_match.span()
     return None
 
 
@@ -352,7 +352,7 @@ def _fallback_match(
     requirement: RequirementAssessment, chunks: list[Chunk]
 ) -> tuple[Chunk, tuple[int, int], bool] | None:
     terms = _compound_technology_terms(requirement)
-    matches = []
+    matches: list[tuple[Chunk, tuple[int, int], bool]] = []
     for chunk in chunks:
         span = _requirement_span(requirement, chunk.text)
         complete = span is not None
@@ -360,10 +360,11 @@ def _fallback_match(
             span = _compound_span(terms, chunk.text, require_all=False)
         if span is not None:
             matches.append((chunk, span, complete))
+    if not matches:
+        return None
     return max(
         matches,
         key=lambda match: (match[2], match[0].section_type == "professional_experience"),
-        default=None,
     )
 
 
@@ -827,9 +828,15 @@ def analyze_documents(
             continue
 
         reference = item.evidence_reference
-        if reference is None and item.source_document_id is not None:
+        if (
+            reference is None
+            and item.source_document_id is not None
+            and item.chunk_id is not None
+            and item.start_offset is not None
+            and item.end_offset is not None
+        ):
             reference = EvidenceReference(
-                source_document_id=item.source_document_id,
+                document_id=item.source_document_id,
                 chunk_id=item.chunk_id,
                 start_offset=item.start_offset,
                 end_offset=item.end_offset,
@@ -841,7 +848,7 @@ def analyze_documents(
                 raise AnalysisOutputError(
                     diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
                 ) from ValueError("Evidence document is not the selected resume.")
-            chunk = next(
+            matched_chunk = next(
                 (
                     candidate for candidate in resume_chunks
                     if candidate.id == reference.chunk_id
@@ -849,18 +856,19 @@ def analyze_documents(
                 ),
                 None,
             )
-            if chunk is None:
+            if matched_chunk is None:
                 raise AnalysisOutputError(
                     diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
                 ) from ValueError("Evidence chunk is unknown or not in the selected resume.")
+            chunk = matched_chunk
             offsets_valid = (
                 type(reference.start_offset) is int
                 and type(reference.end_offset) is int
                 and 0 <= reference.start_offset < reference.end_offset
-                and reference.end_offset <= len(chunk.text)
+                and reference.end_offset <= len(matched_chunk.text)
             )
             quote = item.evidence if isinstance(item.evidence, str) else None
-            quote_start = chunk.text.find(quote) if quote else -1
+            quote_start = matched_chunk.text.find(quote) if quote else -1
             # Some models return document-global offsets although the prompt asks for
             # chunk-local ones. When the verbatim quote occurs exactly once in the
             # cited chunk, derive the offsets from it instead of rejecting valid,
@@ -868,7 +876,7 @@ def analyze_documents(
             quote_is_unambiguous = (
                 quote is not None
                 and quote_start >= 0
-                and chunk.text.find(quote, quote_start + 1) < 0
+                and matched_chunk.text.find(quote, quote_start + 1) < 0
             )
             if not offsets_valid:
                 if quote is None or not quote_is_unambiguous:
@@ -887,7 +895,7 @@ def analyze_documents(
                     diagnostics=_diagnostics(result, "invalid_evidence", actual_keys),
                 ) from ValueError("Evidence type is invalid.")
             evidence = select_evidence_excerpt(
-                chunk.text, reference.start_offset, reference.end_offset
+                matched_chunk.text, reference.start_offset, reference.end_offset
             )
         elif item.evidence is not None:
             matches = [

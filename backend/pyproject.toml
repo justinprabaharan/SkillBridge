@@ -1,3 +1,13 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.13"
+
+# These third-party packages are installed without bundled type information
+# (and no matching stub package is installed). Keep the suppression narrow so
+# our own modules stay fully checked.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "fitz", "lxml", "lxml.*"]
+ignore_missing_imports = true

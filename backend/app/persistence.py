@@ -1305,36 +1305,36 @@ class EmbeddingPersistenceService:
                 document_version_id,
                 result.embeddings,
             )
-            current = self.repository.compatible_chunk_ids(
+            compatible_after = self.repository.compatible_chunk_ids(
                 owner_id,
                 document_version_id,
                 self.orchestrator.model_id,
                 self.orchestrator.preprocessing_version,
             )
-            total = len(current)
+            total = len(compatible_after)
             status: Literal["succeeded", "failed"] = (
                 "succeeded" if total == len(chunks) else "failed"
             )
             self.repository.finish(owner_id, operation.id, status, total)
             return self._operation_record(operation, status, total)
         except Exception as exc:
-            current = self._compatible_count(owner_id, document_version_id)
-            if current is not None and current == len(chunks):
+            remaining = self._compatible_count(owner_id, document_version_id)
+            if remaining is not None and remaining == len(chunks):
                 if self._finish_or_log(
                     owner_id,
                     document_version_id,
                     operation.id,
                     "succeeded",
-                    current,
+                    remaining,
                 ):
-                    return self._operation_record(operation, "succeeded", current)
+                    return self._operation_record(operation, "succeeded", remaining)
             else:
                 self._finish_or_log(
                     owner_id,
                     document_version_id,
                     operation.id,
                     "failed",
-                    current if current is not None else 0,
+                    remaining if remaining is not None else 0,
                     failure=self._failure_status(exc),
                 )
             raise
