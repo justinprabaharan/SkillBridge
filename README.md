@@ -80,7 +80,7 @@ Every API route requires authentication. The owner identity is always derived fr
 
 No password or token-issuing system is included. The frontend performs the Authorization Code + PKCE (S256) flow when `VITE_OIDC_ISSUER` and `VITE_OIDC_CLIENT_ID` are set. It generates and validates a cryptographically random `state`, PKCE verifier, and OIDC `nonce`, loads the provider discovery document, checks that the discovered issuer and endpoint relationships match the configured issuer, and validates the ID-token nonce before storing the session. Optional variables are `VITE_OIDC_REDIRECT_URI`, `VITE_OIDC_SCOPE`, `VITE_OIDC_AUDIENCE` (generic only), `VITE_OIDC_PROVIDER`, `VITE_COGNITO_DOMAIN`, `VITE_OIDC_LOGOUT_REDIRECT_URI`, and `VITE_OIDC_GOOGLE_IDP`.
 
-Cognito sign-in supports both the normal hosted-login action (email/password or any pool IdP) and a distinct Google action that adds `identity_provider=Google` to the same validated callback and PKCE flow. Cognito sign-out uses the managed login domain with `client_id` and `logout_uri`; generic OIDC keeps `id_token_hint` and `post_logout_redirect_uri`. Tokens and temporary authentication state are held in `sessionStorage` and cleared on sign-out or a 401 response; use a strict CSP when deploying. No client secret is configured or stored in the frontend.
+Cognito sign-in supports both the normal hosted-login action (email/password or any pool IdP) and a distinct Google action that adds `identity_provider=Google` to the same validated callback and PKCE flow. Cognito sign-out uses the managed login domain with `client_id` and `logout_uri`; generic OIDC keeps `id_token_hint` and `post_logout_redirect_uri`. Tokens and temporary authentication state are held in `sessionStorage` and cleared on sign-out or a 401 response. The nginx image sends a strict Content Security Policy plus HSTS, `X-Content-Type-Options`, `Referrer-Policy`, frame protection and `Permissions-Policy`; the policy allows same-origin scripts, styles, fonts and API calls plus the configured API, OIDC issuer and managed-login origins, and Cognito/Google sign-in still works because it is a top-level redirect rather than a framed or embedded resource. No client secret is configured or stored in the frontend.
 
 `ENVIRONMENT=production` validates configuration at startup and refuses to start unless a live provider, PostgreSQL, Redis, an explicit HTTPS CORS allowlist, positive rate limits, and disabled development identity are configured. Stack traces and document contents are never returned to clients; bearer tokens and JWTs are redacted from logs.
 
@@ -107,6 +107,40 @@ Pilot checklist:
 4. Confirm `docker compose --env-file deploy/.env ps` shows healthy services, then check `https://<site>/api/health` (liveness) and `https://<site>/api/ready` (database plus Redis readiness).
 5. For a later upgrade, run `docker compose --env-file deploy/.env run --rm migrate` before restarting the backend. Roll back with `alembic downgrade -1` in a maintenance window, after taking a database backup.
 6. Keep `DOCKER_SUBNET` and `TRUSTED_PROXY_IPS` aligned. Caddy is the only service that publishes ports; PostgreSQL, Redis, the API, and the frontend stay on the private network. The API does not use Uvicorn proxy-header rewriting, so client addresses are resolved only from `TRUSTED_PROXY_IPS`.
+
+## AWS public demo deployment
+
+`deploy/aws/` provisions an AWS-hosted demo of this same Compose stack. It is not a production-scale design: one EC2 instance runs the containers, encrypted EBS holds PostgreSQL and Redis, Systems Manager provides shell access (no SSH, no IAM users, no static keys), Parameter Store holds every runtime setting, CloudWatch receives container logs, and CloudFront provides HTTPS on an AWS-generated hostname. There is no custom domain.
+
+Single origin: CloudFront forwards `/api/*` to the API and everything else to nginx, so the SPA uses same-origin `/api` requests. API responses and uploads are never cached; hashed `/assets/*` are immutable and the shell is revalidated. CloudFront sends `X-Origin-Verify` to the origin, Caddy rejects requests without it, and the security group only admits CloudFront's origin-facing prefix list. The instance role is limited to Systems Manager management, the `/skillbridge/demo` parameters, the deployment artifact bucket, the log group, and the two configured Bedrock models.
+
+```bash
+# 1. Read-only eligibility and cost check (creates nothing)
+AWS_PROFILE=skillbridge-dev bash deploy/aws/preflight.sh
+
+# 2. After explicit approval: create parameters and the stack
+AWS_PROFILE=skillbridge-dev bash deploy/aws/provision.sh
+
+# 3. Register the printed https://<distribution>.cloudfront.net/ as the Cognito
+#    callback and sign-out URL (manual, only after authorization), then:
+AWS_PROFILE=skillbridge-dev bash deploy/aws/deploy.sh
+
+# Status, rollback, and cost shutdown
+AWS_PROFILE=skillbridge-dev bash deploy/aws/status.sh
+AWS_PROFILE=skillbridge-dev bash deploy/aws/rollback.sh
+CONFIRM=yes AWS_PROFILE=skillbridge-dev bash deploy/aws/cleanup.sh
+```
+
+Deployment details:
+
+- `provision.sh` resolves the current Ubuntu 24.04 AMI, default VPC subnet and CloudFront prefix list, generates URL-safe PostgreSQL/Redis passwords and the origin secret, and stores them as `SecureString` parameters under `/skillbridge/demo`. Nothing secret is written to the repository or the CloudFormation template; secret parameter values are never printed.
+- `deploy.sh` packages the repository (excluding `.git`, `node_modules`, build output and every `.env`), uploads it to the stack's private S3 bucket, and runs the deployment through Systems Manager. The instance renders `/opt/skillbridge/.env` from Parameter Store, builds the images, runs `alembic upgrade head` in the one-shot `migrate` service, then starts the stack and waits for `/api/ready` through Caddy.
+- CloudFront terminates TLS, so `deploy/Caddyfile.cloudfront` disables automatic HTTPS and listens on port 80 only. The origin rewrites `X-Forwarded-For` from CloudFront's `CloudFront-Viewer-Address`, which viewers cannot forge, so per-IP rate limiting sees the real address. The API tolerates the `address:port` form of that header.
+- Bedrock uses the instance role through the normal SDK credential chain. The Compose file's empty `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN` values are ignored by the SDK, so no static key is needed on the instance.
+- Logs are in `/skillbridge/demo` (`aws logs tail /skillbridge/demo --since 30m --follow`). CloudFront needs no log bucket for the demo.
+- The model IDs stay `amazon.nova-lite-v1:0` and `amazon.titan-embed-text-v2:0`. Do not switch to a cross-region inference profile: the Free plan does not support cross-Region features.
+
+Cost and eligibility: at the published ap-southeast-2 list prices the running stack costs about **$47.69/month** (EC2 t3.medium $38.54, 50 GiB gp3 $4.80, public IPv4 $3.65, plus under $1 of logs/S3); CloudFront's 1 TB and 10M requests/month free tier covers demo traffic, and Bedrock is usage-priced (Nova Lite $0.000063/1K input and $0.000252/1K output tokens). The current account is on the AWS Free plan with credits covering these charges; EC2, EBS, CloudFront, Systems Manager, CloudWatch, S3, Cognito, Bedrock and CloudFormation are all on the Free plan's supported-service list, so no plan upgrade is required. The Free plan expires 2027-05-11. `cleanup.sh` deletes the stack, including the database volume.
 
 ## Bedrock configuration and experiment
 

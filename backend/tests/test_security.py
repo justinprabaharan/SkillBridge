@@ -123,6 +123,25 @@ def test_forwarded_addresses_are_only_trusted_from_configured_proxies() -> None:
     assert resolve_client_ip(cidr, frozenset({"172.16.0.0/12"})) == "198.51.100.8"
 
 
+def test_forwarded_port_is_removed_before_trust_checks() -> None:
+    class Request:
+        def __init__(self, peer: str, forwarded: str) -> None:
+            class Client:
+                host = peer
+
+            self.client = Client()
+            self.headers = {"x-forwarded-for": forwarded}
+
+    # CloudFront's viewer-address header carries the ephemeral port.
+    ipv4 = Request("172.18.0.5", "198.51.100.9:54321, 172.18.0.5")
+    assert resolve_client_ip(ipv4, frozenset({"172.16.0.0/12"})) == "198.51.100.9"
+    ipv6 = Request("172.18.0.5", "[2001:db8::7]:54321, 172.18.0.5")
+    assert resolve_client_ip(ipv6, frozenset({"172.16.0.0/12"})) == "2001:db8::7"
+    # A non-numeric suffix is not an address, so the trusted peer is used.
+    invalid = Request("172.18.0.5", "198.51.100.9:forged, 172.18.0.5")
+    assert resolve_client_ip(invalid, frozenset({"172.16.0.0/12"})) == "172.18.0.5"
+
+
 def test_validation_errors_do_not_echo_request_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

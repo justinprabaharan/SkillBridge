@@ -1,0 +1,81 @@
+# AWS demo overlay for docker-compose.yml.
+#
+#   docker compose \
+#     --env-file /opt/skillbridge/.env \
+#     -f docker-compose.yml -f deploy/docker-compose.aws.yml up -d
+#
+# Expects Docker Compose >= 2.24 for the `!override` ports tag.  All values come
+# from the instance env file rendered from Parameter Store; no secret is stored
+# in this file or in the images.
+
+services:
+  db:
+    volumes:
+      - /data/postgres:/var/lib/postgresql/data
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: db
+        awslogs-create-group: "false"
+
+  redis:
+    volumes:
+      - /data/redis:/data
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: redis
+        awslogs-create-group: "false"
+
+  migrate:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: migrate
+        awslogs-create-group: "false"
+
+  backend:
+    # Bedrock access uses the EC2 instance role.  The base file passes the
+    # optional AWS_* values; when they are empty the SDK ignores them and falls
+    # through to the instance profile, so no static key is required here.
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: backend
+        awslogs-create-group: "false"
+
+  frontend:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: frontend
+        awslogs-create-group: "false"
+
+  proxy:
+    # CloudFront terminates TLS; the origin must not claim ports 443 or request
+    # certificates for the instance hostname.
+    ports: !override
+      - "80:80"
+    environment:
+      ORIGIN_VERIFY_SECRET: ${ORIGIN_VERIFY_SECRET:?ORIGIN_VERIFY_SECRET is required}
+    volumes:
+      - ./deploy/Caddyfile.cloudfront:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-southeast-2}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: proxy
+        awslogs-create-group: "false"

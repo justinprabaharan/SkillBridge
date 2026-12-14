@@ -713,44 +713,47 @@ export async function completeSignInIfNeeded(): Promise<boolean> {
 async function refreshSession(): Promise<string | null> {
   const refreshToken = sessionStorage.getItem(STORAGE.refreshToken);
   if (!refreshToken) return null;
-  const provider = await discovery();
-  const response = await fetch(provider.token_endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-      client_id: clientId,
-    }),
-  });
-  if (!response.ok) {
-    clearSession();
-    return null;
-  }
-  const tokens = await response.json() as TokenResponse;
-  if (
-    typeof tokens.access_token !== "string" ||
-    !tokens.access_token.trim()
-  ) {
-    clearSession();
-    return null;
-  }
-  if (tokens.id_token !== undefined) {
-    if (typeof tokens.id_token !== "string" || !tokens.id_token.trim()) {
+  try {
+    const provider = await discovery();
+    const response = await fetch(provider.token_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: clientId,
+      }),
+    });
+    if (!response.ok) {
       clearSession();
       return null;
     }
-    try {
+    const tokens = await response.json() as TokenResponse;
+    if (
+      typeof tokens.access_token !== "string" ||
+      !tokens.access_token.trim()
+    ) {
+      clearSession();
+      return null;
+    }
+    if (tokens.id_token !== undefined) {
+      if (typeof tokens.id_token !== "string" || !tokens.id_token.trim()) {
+        clearSession();
+        return null;
+      }
       // A refresh response does not carry a nonce, but any returned ID token
       // still has to be signed by the trusted issuer before it is stored.
       await validateIdToken(tokens.id_token, null);
-    } catch {
-      clearSession();
-      return null;
     }
+    storeTokens(tokens);
+    return tokens.access_token;
+  } catch {
+    // Network, discovery or ID-token validation failures must not leave a
+    // partially refreshed session (new access token, stale ID token, or an
+    // expired token still marked as signed in).
+    clearSession();
+    return null;
   }
-  storeTokens(tokens);
-  return tokens.access_token;
 }
 
 export async function authorizationHeader(): Promise<string | null> {

@@ -1,0 +1,51 @@
+# CloudFront origin listener for the AWS demo.
+#
+# CloudFront terminates TLS with its own certificate, so this virtual host is
+# plain HTTP on port 80 and is only reachable through the security group that
+# allows CloudFront's origin-facing prefix list.  No ACME/Let's Encrypt
+# certificate is requested for the instance hostname.
+{
+	auto_https off
+}
+
+:80 {
+	# Written-order routing: the origin check must run before any handler.
+	route {
+		encode gzip
+
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			-Server
+		}
+
+		# CloudFront adds this header to every origin request.  Reject anything
+		# that reaches the instance without it, so a misconfigured security
+		# group or a leaked instance address cannot bypass CloudFront.
+		@not_from_cloudfront not header X-Origin-Verify {$ORIGIN_VERIFY_SECRET}
+		respond @not_from_cloudfront "Forbidden" 403
+
+		# API requests keep the real client address for per-IP rate limiting.
+		handle /api/* {
+			# Reject oversized bodies at the edge, including chunked uploads.
+			# Keep this at or below MAX_REQUEST_SIZE_MB in the instance env.
+			request_body {
+				max_size 12MB
+			}
+			reverse_proxy backend:8000 {
+				# CloudFront sets CloudFront-Viewer-Address and never forwards a
+				# viewer-supplied value.  Rewriting X-Forwarded-For from it keeps
+				# client addresses trustworthy even though the TCP peer is a
+				# CloudFront edge, and discards any viewer-supplied chain.
+				header_up X-Forwarded-For {http.request.header.CloudFront-Viewer-Address}
+			}
+		}
+
+		handle {
+			reverse_proxy frontend:80
+		}
+	}
+}

@@ -76,6 +76,28 @@ def _is_trusted(value: str, networks: tuple[IPv4Network | IPv6Network, ...]) -> 
     return any(address in network for network in networks)
 
 
+def _strip_forwarded_port(value: str) -> str:
+    """Drop an optional port from an address in a forwarded header.
+
+    CloudFront sets ``CloudFront-Viewer-Address`` as ``address:port`` (or
+    ``[IPv6]:port``).  The proxy rewrites ``X-Forwarded-For`` from that header
+    so the API never sees a viewer-supplied value, but the port still has to be
+    removed before the address can be trusted or compared.
+    """
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return value
+        remainder = value[end + 1 :]
+        if not remainder or (remainder.startswith(":") and remainder[1:].isdigit()):
+            return value[1:end]
+        return value
+    host, separator, port = value.partition(":")
+    if separator and host and port.isdigit():
+        return host
+    return value
+
+
 def resolve_client_ip(request: Request, trusted_proxies: frozenset[str]) -> str:
     """Return the direct peer, honouring X-Forwarded-For only from trusted proxies."""
     peer = request.client.host if request.client is not None else "unknown"
@@ -86,7 +108,8 @@ def resolve_client_ip(request: Request, trusted_proxies: frozenset[str]) -> str:
     if not forwarded:
         return peer
     # Walk right-to-left and skip addresses that are themselves trusted proxies.
-    for candidate in reversed([item.strip() for item in forwarded.split(",")]):
+    for entry in reversed(forwarded.split(",")):
+        candidate = _strip_forwarded_port(entry.strip())
         if not candidate:
             continue
         try:

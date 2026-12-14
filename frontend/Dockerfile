@@ -33,7 +33,17 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
+# Public build-time values are reused to let the CSP name exactly the API and
+# OIDC origins the browser is allowed to contact.  No secret is involved.
+ARG VITE_API_BASE_URL=
+ARG VITE_OIDC_ISSUER=
+ARG VITE_COGNITO_DOMAIN=
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+RUN api_origin=$(printf '%s' "$VITE_API_BASE_URL" | sed -nE 's#^(https?://[^/]+).*#\1#p'); \
+    oidc_issuer_origin=$(printf '%s' "$VITE_OIDC_ISSUER" | sed -nE 's#^(https://[^/]+).*#\1#p'); \
+    oidc_domain_origin=$(printf '%s' "$VITE_COGNITO_DOMAIN" | sed -nE 's#^(https://[^/]+).*#\1#p'); \
+    if [ "$oidc_issuer_origin" = "$oidc_domain_origin" ]; then oidc_domain_origin=""; fi; \
+    sed -i "s|__API_CONNECT_SRC__|$api_origin|; s|__OIDC_CONNECT_SRC__|$oidc_issuer_origin $oidc_domain_origin|" /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

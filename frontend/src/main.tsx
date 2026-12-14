@@ -137,12 +137,13 @@ function App() {
       try {
         await completeSignInIfNeeded();
       } catch (reason) {
-        if (active) {
-          setError(reason instanceof Error ? reason.message : "Sign-in failed. Try again.");
-          setPending(null);
-          setLoaded(true);
-          setAuthenticated(false);
-        }
+        // Surface the sign-in failure even if StrictMode's effect replay has
+        // already marked this load stale: otherwise the callback error is
+        // cleaned from the URL and the user sees an unexplained sign-in gate.
+        setError(reason instanceof Error ? reason.message : "Sign-in failed. Try again.");
+        setPending(null);
+        setLoaded(true);
+        setAuthenticated(false);
         return;
       }
       if (!active) return;
