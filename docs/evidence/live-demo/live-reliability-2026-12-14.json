@@ -1,0 +1,282 @@
+{
+  "scenarios": {
+    "demo": {
+      "analysis_status": 200,
+      "analysis_summary": [
+        {
+          "skill": "Angular",
+          "classification": "full",
+          "explanation": "The cited resume passage meets the stated version requirement."
+        },
+        {
+          "skill": "TypeScript",
+          "classification": "full",
+          "explanation": "The resume explicitly mentions using TypeScript in professional experience."
+        },
+        {
+          "skill": "JavaScript",
+          "classification": "full",
+          "explanation": "The resume explicitly mentions using JavaScript in professional experience."
+        },
+        {
+          "skill": "React",
+          "classification": "partial",
+          "explanation": "The skill is listed; this passage does not establish work experience."
+        },
+        {
+          "skill": "REST API integration",
+          "classification": "missing",
+          "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+        },
+        {
+          "skill": "Python backend development",
+          "classification": "missing",
+          "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+        },
+        {
+          "skill": "PostgreSQL",
+          "classification": "full",
+          "explanation": "The supplied citation was unrelated; this assessment uses the selected passage that matches the requirement."
+        },
+        {
+          "skill": "AWS cloud experience",
+          "classification": "partial",
+          "explanation": "The cited passage mentions the skill but does not describe applied use."
+        },
+        {
+          "skill": "FastAPI",
+          "classification": "full",
+          "explanation": "The resume explicitly mentions using FastAPI in personal projects."
+        },
+        {
+          "skill": "Amazon Bedrock",
+          "classification": "partial",
+          "explanation": "The cited passage mentions the skill but does not describe applied use."
+        },
+        {
+          "skill": "Generative AI application development",
+          "classification": "missing",
+          "explanation": "The cited passage does not support this requirement, and no matching skill evidence was found in the selected resume."
+        }
+      ],
+      "questions": {
+        "citation_correctness": {
+          "question": "Which resume passage mentions AWS services?",
+          "expectation": "valid_citation",
+          "status": 200,
+          "detail": null,
+          "answer": "The resume mentions AWS as a technical skill.",
+          "evidence_count": 2,
+          "cited_chunk_ids": [
+            "0242ed04-9632-4476-bdbb-d9e0eb2c1207-5"
+          ],
+          "citations_subset_of_evidence": true,
+          "retrieval": {
+            "mode": "hybrid",
+            "lexical_candidates": 2,
+            "vector_candidates": 13,
+            "unembedded_chunks": 0,
+            "degraded": false,
+            "insufficient_evidence": false,
+            "relevance_status": "relevant"
+          },
+          "raw_outputs": [
+            "```json\n{\n    \"insufficient_evidence\": false,\n    \"claims\": [\n        {\n            \"text\": \"The resume mentions AWS as a technical skill.\",\n            \"source\": \"resume\",\n            \"anchor\": \"AWS, Amazon Bedrock, Generative AI\",\n            \"source_chunk_ids\": [\n                \"0242ed04-9632-4476-bdbb-d9e0eb2c1207-5\"\n            ]\n        }\n    ]\n}\n```"
+          ],
+          "check": "PASS"
+        },
+        "grounded_alignment": {
+          "question": "How does the candidate's AWS experience align with this job?",
+          "expectation": "grounded",
+          "status": 200,
+          "detail": null,
+          "answer": "The candidate has AWS experience.\nThe job requires AWS cloud experience.",
+          "evidence_count": 4,
+          "cited_chunk_ids": [
+            "0242ed04-9632-4476-bdbb-d9e0eb2c1207-5",
+            "2f1c534a-5a29-42c4-b089-c8432bbaffaa-3"
+          ],
+          "citations_subset_of_evidence": true,
+          "retrieval": {
+            "mode": "hybrid",
+            "lexical_candidates": 2,
+            "vector_candidates": 13,
+            "unembedded_chunks": 0,
+            "degraded": false,
+            "insufficient_evidence": false,
+            "relevance_status": "relevant"
+          },
+          "raw_outputs": [
+            "{\"insufficient_evidence\": false, \"claims\": [{\"text\": \"The candidate has AWS experience.\", \"source\": \"resume\", \"anchor\": \"Cloud and AI:\\nAWS, Amazon Bedrock, Generative AI\", \"source_chunk_ids\": [\"0242ed04-9632-4476-bdbb-d9e0eb2c1207-5\"]}, {\"text\": \"The job requires AWS cloud experience.\", \"source\": \"job\", \"anchor\": \"AWS cloud experience\", \"source_chunk_ids\": [\"2f1c534a-5a29-42c4-b089-c8432bbaffaa-3\"]}]}"
+          ],
+          "check": "PASS"
+        },
+        "multi_turn_follow_up": {
+          "question": "Which resume passage shows FastAPI experience?",
+          "expectation": "valid_citation",
+          "status": 200,
+          "detail": null,
+          "answer": "Built personal Python projects using FastAPI.",
+          "evidence_count": 3,
+          "cited_chunk_ids": [
+            "0242ed04-9632-4476-bdbb-d9e0eb2c1207-4"
+          ],
+          "citations_subset_of_evidence": true,
+          "retrieval": {
+            "mode": "hybrid",
+            "lexical_candidates": 4,
+            "vector_candidates": 13,
+            "unembedded_chunks": 0,
+            "degraded": false,
+            "insufficient_evidence": false,
+            "relevance_status": "relevant"
+          },
+          "raw_outputs": [
+            "{\"insufficient_evidence\": false, \"claims\": [{\"text\": \"Built personal Python projects using FastAPI.\", \"source\": \"resume\", \"anchor\": \"Built personal Python projects using FastAPI.\", \"source_chunk_ids\": [\"0242ed04-9632-4476-bdbb-d9e0eb2c1207-4\"]}]}"
+          ],
+          "check": "PASS"
+        },
+        "unsupported_abstention": {
+          "question": "Does the candidate have quantum chemistry experience?",
+          "expectation": "abstain",
+          "status": 200,
+          "detail": null,
+          "answer": "Retrieved passages could not be verified as relevant, so I cannot answer reliably.",
+          "evidence_count": 0,
+          "cited_chunk_ids": [],
+          "citations_subset_of_evidence": true,
+          "retrieval": {
+            "mode": "hybrid",
+            "lexical_candidates": 0,
+            "vector_candidates": 13,
+            "unembedded_chunks": 0,
+            "degraded": false,
+            "insufficient_evidence": false,
+            "relevance_status": "uncertain"
+          },
+          "raw_outputs": [],
+          "check": "PASS"
+        }
+      },
+      "stored_chunks": 13
+    },
+    "conflicting": {
+      "analysis_status": 200,
+      "analysis_summary": [
+        {
+          "skill": "AWS",
+          "classification": "partial",
+          "explanation": "The resume mentions AWS Lambda services, but does not explicitly state 'AWS cloud experience'."
+        }
+      ],
+      "questions": {
+        "conflicting_evidence": {
+          "question": "Does the candidate have AWS experience?",
+          "expectation": "observe_conflict",
+          "status": 200,
+          "detail": null,
+          "answer": "The candidate has AWS experience.",
+          "evidence_count": 2,
+          "cited_chunk_ids": [
+            "9f2774c6-5a34-42e1-a1b6-0a3134d07aea-2"
+          ],
+          "citations_subset_of_evidence": true,
+          "retrieval": {
+            "mode": "hybrid",
+            "lexical_candidates": 3,
+            "vector_candidates": 4,
+            "unembedded_chunks": 0,
+            "degraded": false,
+            "insufficient_evidence": false,
+            "relevance_status": "relevant"
+          },
+          "raw_outputs": [
+            "{\"insufficient_evidence\": false, \"claims\": [{\"text\": \"The candidate has AWS experience.\", \"source\": \"resume\", \"anchor\": \"Built AWS Lambda services for production shipment tracking.\", \"source_chunk_ids\": [\"9f2774c6-5a34-42e1-a1b6-0a3134d07aea-2\"]}]}"
+          ],
+          "check": "OBSERVED"
+        }
+      },
+      "stored_chunks": 4
+    }
+  },
+  "ledger": [
+    {
+      "request": 1,
+      "purpose": "demo:analysis",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 3460,
+      "output_tokens": 2137,
+      "latency_ms": 6643
+    },
+    {
+      "request": 2,
+      "purpose": "demo:citation_correctness",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 3097,
+      "output_tokens": 111,
+      "latency_ms": 1940
+    },
+    {
+      "request": 3,
+      "purpose": "demo:grounded_alignment",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 3654,
+      "output_tokens": 162,
+      "latency_ms": 2175
+    },
+    {
+      "request": 4,
+      "purpose": "demo:multi_turn_follow_up",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 3547,
+      "output_tokens": 88,
+      "latency_ms": 1935
+    },
+    {
+      "request": 5,
+      "purpose": "conflicting:analysis",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 2120,
+      "output_tokens": 311,
+      "latency_ms": 2130
+    },
+    {
+      "request": 6,
+      "purpose": "conflicting:conflicting_evidence",
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 2304,
+      "output_tokens": 90,
+      "latency_ms": 1590
+    }
+  ],
+  "summary": {
+    "provider_requests": 6,
+    "request_ceiling": 34,
+    "chat_requests": 4,
+    "chat_generations_attempted": 4,
+    "first_try_successes": 4,
+    "repaired_successes": 0,
+    "final_rejections": 0,
+    "generation_input_tokens": 18182,
+    "generation_output_tokens": 2899,
+    "checks": {
+      "citation_correctness": "PASS",
+      "grounded_alignment": "PASS",
+      "multi_turn_follow_up": "PASS",
+      "unsupported_abstention": "PASS",
+      "conflicting_evidence": "OBSERVED"
+    }
+  }
+}

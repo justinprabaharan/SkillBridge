@@ -1,0 +1,6 @@
+NAME                     IMAGE                    COMMAND                  SERVICE    CREATED              STATUS                        PORTS
+skillbridge-backend-1    skillbridge-backend      "sh -c 'exec uvicorn…"   backend    About a minute ago   Up 42 seconds (healthy)       127.0.0.1:8000->8000/tcp
+skillbridge-db-1         pgvector/pgvector:pg16   "docker-entrypoint.s…"   db         About a minute ago   Up About a minute (healthy)   5432/tcp
+skillbridge-frontend-1   skillbridge-frontend     "/docker-entrypoint.…"   frontend   About a minute ago   Up 28 seconds (healthy)       8080/tcp
+skillbridge-proxy-1      caddy:2.8-alpine         "caddy run --config …"   proxy      About a minute ago   Up 20 seconds (healthy)       127.0.0.1:8080->80/tcp
+skillbridge-redis-1      redis:7-alpine           "docker-entrypoint.s…"   redis      About a minute ago   Up About a minute (healthy)   6379/tcp

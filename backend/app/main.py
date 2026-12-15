@@ -358,7 +358,7 @@ enforce_rate_limit = rate_limit("default")
 
 
 def get_chat_service() -> ChatService:
-    return ChatService(provider)
+    return ChatService(provider, repair_enabled=settings.llm_repair_enabled)
 
 
 def get_application_state(request: Request) -> ApplicationState:
@@ -774,6 +774,7 @@ def analyze_job(
                 evidence_owner_id=owner_id,
                 evidence_filename=resume.filename,
                 job_filename=job.filename,
+                enable_repair=settings.llm_repair_enabled,
             )
     except ProviderError as exc:
         logger.error("Analysis provider failed: %s", exc, exc_info=True)

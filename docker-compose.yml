@@ -47,6 +47,11 @@ services:
     build:
       context: ./backend
     command: ["alembic", "upgrade", "head"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     environment:
       ENVIRONMENT: production
       DOCUMENT_STORE: postgres
@@ -102,6 +107,13 @@ services:
         condition: service_completed_successfully
     expose:
       - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    stop_grace_period: 30s
     read_only: true
     tmpfs:
       - /tmp
@@ -127,13 +139,22 @@ services:
         VITE_COGNITO_DOMAIN: ${COGNITO_DOMAIN:-}
         VITE_OIDC_LOGOUT_REDIRECT_URI: ${OIDC_LOGOUT_REDIRECT_URI:-}
         VITE_OIDC_GOOGLE_IDP: ${OIDC_GOOGLE_IDP:-}
+        VITE_DEV_IDENTITY: ${VITE_DEV_IDENTITY:-}
     restart: unless-stopped
     read_only: true
     tmpfs:
+      - /tmp
       - /var/cache/nginx
       - /var/run
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks: [internal]
 
   proxy:
@@ -148,9 +169,17 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
     depends_on:
-      - backend
-      - frontend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
     networks: [internal]
 
 volumes:

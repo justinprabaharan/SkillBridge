@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from dataclasses import dataclass
 from typing import Iterable
@@ -18,8 +19,14 @@ from .models import (
     ScoredRequirement,
 )
 from .providers import GenerationResult, LLMProvider, SUCCESSFUL_STOP_REASONS
-from .prompts import ANALYSIS_PROMPT_VERSION, ANALYSIS_SYSTEM_PROMPT
+from .prompts import (
+    ANALYSIS_PROMPT_VERSION,
+    ANALYSIS_REPAIR_SYSTEM_PROMPT,
+    ANALYSIS_SYSTEM_PROMPT,
+)
 from .scoring import WEIGHTS, calculate_alignment
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -671,6 +678,54 @@ def _diagnostics(
     )
 
 
+_REPAIRABLE_JSON_CATEGORIES = frozenset(
+    {"invalid_json", "incomplete_json", "markdown_fence", "surrounding_text"}
+)
+
+
+def _repair_json_output(
+    provider: LLMProvider,
+    prompt: str,
+    result: GenerationResult,
+    category: str,
+) -> GenerationResult | None:
+    """One bounded repair call for a JSON syntax failure.
+
+    The same prompt (and therefore the same selected documents and schema) is
+    supplied, so the repair cannot introduce new sources.  Schema, policy and
+    grounding failures are not repaired here; they still fail closed.
+    """
+    repair_prompt = json.dumps(
+        {
+            "repair_reason": category,
+            "instruction": (
+                "Fix only the JSON syntax of previous_response. Keep every "
+                "requirement, classification, evidence reference and "
+                "recommendation unchanged."
+            ),
+            "previous_response": result.text,
+            "original_request": json.loads(prompt),
+        },
+        ensure_ascii=False,
+    )
+    repaired = provider.generate(ANALYSIS_REPAIR_SYSTEM_PROMPT, repair_prompt)
+    logger.warning(
+        "Analysis JSON repair attempted: original_request_id=%s "
+        "repair_request_id=%s category=%s input_tokens=%s output_tokens=%s "
+        "latency_ms=%s stop_reason=%s",
+        result.request_id,
+        repaired.request_id,
+        category,
+        repaired.input_tokens,
+        repaired.output_tokens,
+        repaired.latency_ms,
+        repaired.stop_reason,
+    )
+    if repaired.stop_reason not in SUCCESSFUL_STOP_REASONS:
+        return None
+    return repaired
+
+
 def analyze_documents(
     provider: LLMProvider,
     resume_text: str,
@@ -682,6 +737,7 @@ def analyze_documents(
     evidence_owner_id: str | None = None,
     evidence_filename: str | None = None,
     job_filename: str | None = None,
+    enable_repair: bool = False,
 ) -> AnalysisResponse:
     if evidence_chunks is not None:
         chunk_ids = [chunk.id for chunk in evidence_chunks]
@@ -759,9 +815,25 @@ def analyze_documents(
     try:
         parsed, _ = _extract_json_object(result.text)
     except ValueError as exc:
-        raise AnalysisOutputError(
-            diagnostics=_diagnostics(result, _json_error_category(exc)),
-        ) from exc
+        category = _json_error_category(exc)
+        repaired = (
+            _repair_json_output(provider, prompt, result, category)
+            if enable_repair and category in _REPAIRABLE_JSON_CATEGORIES
+            else None
+        )
+        if repaired is None:
+            raise AnalysisOutputError(
+                diagnostics=_diagnostics(result, category),
+            ) from exc
+        result = repaired
+        try:
+            parsed, _ = _extract_json_object(result.text)
+        except ValueError as repair_exc:
+            raise AnalysisOutputError(
+                diagnostics=_diagnostics(
+                    result, _json_error_category(repair_exc)
+                ),
+            ) from repair_exc
 
     actual_keys = _safe_top_level_keys(parsed)
     if result.content_block_types and any(block_types != ("text",) for block_types in result.content_block_types):

@@ -1,11 +1,17 @@
 import logging
+import re
 from dataclasses import dataclass
 
 from pydantic import ValidationError
 
 from .completeness import QuestionFocus, SourceSearch
 from .models import ChatClaim, ChatGenerationResponse, ChatRequest, Document, Evidence
-from .prompts import CHAT_SYSTEM_PROMPT, build_chat_prompt
+from .prompts import (
+    CHAT_REPAIR_SYSTEM_PROMPT,
+    CHAT_SYSTEM_PROMPT,
+    build_chat_prompt,
+    build_chat_repair_prompt,
+)
 from .providers import GenerationResult, LLMProvider, SUCCESSFUL_STOP_REASONS
 from .store import lexical_query_terms, lexical_tokens
 
@@ -92,6 +98,24 @@ _ABSENCE_WORDING_MARKERS = (
 )
 
 
+_SINGLE_JSON_FENCE = re.compile(
+    r"\A\s*```(?:json)?\s*\n(?P<body>.*?)\n?\s*```\s*\Z",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _unfence_json(text: str) -> str | None:
+    """Unwrap one complete Markdown JSON fence, or return None.
+
+    The model sometimes wraps otherwise valid JSON in a fence despite the prompt
+    ban.  Unwrapping keeps every validation gate in place and only removes the
+    presentation layer; partially fenced or prose-wrapped output is still
+    rejected.
+    """
+    match = _SINGLE_JSON_FENCE.match(text)
+    return match.group("body") if match else None
+
+
 def _normalized_quote(text: str) -> str:
     """Compare quotes independent of line breaks, filler spacing and case."""
     return " ".join(text.split()).casefold()
@@ -169,14 +193,32 @@ class ChatOutputError(ValueError):
 
 
 @dataclass(frozen=True)
+class ChatRepair:
+    """Token and latency accounting for the single repair attempt."""
+
+    accepted: bool
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int | None
+
+
+@dataclass(frozen=True)
 class ChatAnswer:
     text: str
     cited_chunk_ids: tuple[str, ...]
+    repair: ChatRepair | None = None
+
+
+_NON_REPAIRABLE_ERRORS = (
+    "Chat output was incomplete or empty.",
+    "Chat output contained unsupported content blocks.",
+)
 
 
 class ChatService:
-    def __init__(self, provider: LLMProvider) -> None:
+    def __init__(self, provider: LLMProvider, *, repair_enabled: bool = False) -> None:
         self.provider = provider
+        self.repair_enabled = repair_enabled
 
     def answer(
         self,
@@ -190,6 +232,76 @@ class ChatService:
             CHAT_SYSTEM_PROMPT,
             build_chat_prompt(request, resume, job, evidence, source_search),
         )
+        try:
+            return self._validate(
+                result, request, resume, job, evidence, source_search
+            )
+        except ChatOutputError as exc:
+            if not self.repair_enabled or str(exc) in _NON_REPAIRABLE_ERRORS:
+                raise
+            original_error = str(exc)
+        repair_result = self.provider.generate(
+            CHAT_REPAIR_SYSTEM_PROMPT,
+            build_chat_repair_prompt(
+                request,
+                resume,
+                job,
+                evidence,
+                source_search,
+                previous_output=result.text,
+                validation_error=original_error,
+            ),
+        )
+        try:
+            repaired = self._validate(
+                repair_result, request, resume, job, evidence, source_search
+            )
+        except ChatOutputError as repair_exc:
+            logger.warning(
+                "Chat repair rejected: request_id=%s repair_request_id=%s "
+                "original_error=%s repair_error=%s input_tokens=%s "
+                "output_tokens=%s latency_ms=%s",
+                result.request_id,
+                repair_result.request_id,
+                original_error,
+                str(repair_exc),
+                repair_result.input_tokens,
+                repair_result.output_tokens,
+                repair_result.latency_ms,
+            )
+            raise ChatOutputError(
+                "Chat output was rejected before and after one repair attempt."
+            ) from None
+        logger.warning(
+            "Chat repair accepted: request_id=%s repair_request_id=%s "
+            "original_error=%s input_tokens=%s output_tokens=%s latency_ms=%s",
+            result.request_id,
+            repair_result.request_id,
+            original_error,
+            repair_result.input_tokens,
+            repair_result.output_tokens,
+            repair_result.latency_ms,
+        )
+        return ChatAnswer(
+            repaired.text,
+            repaired.cited_chunk_ids,
+            ChatRepair(
+                accepted=True,
+                input_tokens=repair_result.input_tokens,
+                output_tokens=repair_result.output_tokens,
+                latency_ms=repair_result.latency_ms,
+            ),
+        )
+
+    def _validate(
+        self,
+        result: GenerationResult,
+        request: ChatRequest,
+        resume: Document,
+        job: Document,
+        evidence: list[Evidence],
+        source_search: SourceSearch | None,
+    ) -> ChatAnswer:
         if result.content_block_types and any(
             block_types != ("text",) for block_types in result.content_block_types
         ):
@@ -204,8 +316,19 @@ class ChatService:
         try:
             response = ChatGenerationResponse.model_validate_json(result.text)
         except ValidationError:
-            self._log_rejection(result, "invalid_schema")
-            raise ChatOutputError("Chat output did not match the response schema.") from None
+            unfenced = _unfence_json(result.text)
+            if unfenced is None:
+                self._log_rejection(result, "invalid_schema")
+                raise ChatOutputError(
+                    "Chat output did not match the response schema."
+                ) from None
+            try:
+                response = ChatGenerationResponse.model_validate_json(unfenced)
+            except ValidationError:
+                self._log_rejection(result, "invalid_schema")
+                raise ChatOutputError(
+                    "Chat output did not match the response schema."
+                ) from None
 
         claims = tuple(
             claim

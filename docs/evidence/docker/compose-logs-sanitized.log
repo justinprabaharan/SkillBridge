@@ -1,0 +1,228 @@
+proxy-1     | {"level":"info","ts":1797300161.3699086,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
+proxy-1     | {"level":"info","ts":1797300161.3744435,"msg":"adapted config to JSON","adapter":"caddyfile"}
+proxy-1     | {"level":"info","ts":1797300161.3871326,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//[::1]:2019","//127.0.0.1:2019","//localhost:2019"]}
+proxy-1     | {"level":"warn","ts":1797300161.3877144,"logger":"http.auto_https","msg":"server is listening only on the HTTP port, so no automatic HTTPS will be applied to this server","server_name":"srv0","http_port":80}
+proxy-1     | {"level":"info","ts":1797300161.3880293,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0xc0004c3680"}
+proxy-1     | {"level":"info","ts":1797300161.3913822,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+proxy-1     | {"level":"info","ts":1797300161.3973331,"msg":"autosaved config (load with --resume flag)","file":"/config/caddy/autosave.json"}
+proxy-1     | {"level":"info","ts":1797300161.3974755,"msg":"serving initial configuration"}
+proxy-1     | {"level":"info","ts":1797300161.4958744,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/data/caddy"}
+proxy-1     | {"level":"info","ts":1797300161.496761,"logger":"tls","msg":"finished cleaning storage units"}
+frontend-1  | /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+frontend-1  | /docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+frontend-1  | 10-listen-on-ipv6-by-default.sh: info: can not modify /etc/nginx/conf.d/default.conf (read-only file system?)
+frontend-1  | /docker-entrypoint.sh: Sourcing /docker-entrypoint.d/15-local-resolvers.envsh
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/20-envsubst-on-templates.sh
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/30-tune-worker-processes.sh
+frontend-1  | /docker-entrypoint.sh: Configuration complete; ready for start up
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: using the "epoll" event method
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: nginx/1.27.5
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: built by gcc 14.2.0 (Alpine 14.2.0) 
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: OS: Linux 6.18.58.1-microsoft-standard-WSL2
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: getrlimit(RLIMIT_NOFILE): 1048576:1048576
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker processes
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 21
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 22
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 23
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 24
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 25
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 26
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 27
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 28
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 29
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 30
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 31
+frontend-1  | 2026/12/15 02:02:32 [notice] 1#1: start worker process 32
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:02:37 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:02:45 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:02:53 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:01 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:03:08 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:16 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:03:23 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:27 +0000] "HEAD / HTTP/1.1" 200 0 "-" "curl/7.73.0" "172.28.0.1"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:28 +0000] "GET / HTTP/1.1" 200 411 "-" "curl/7.73.0" "172.28.0.1"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:28 +0000] "GET /resume/deep-link HTTP/1.1" 200 411 "-" "curl/7.73.0" "172.28.0.1"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:29 +0000] "HEAD /assets/ HTTP/1.1" 404 0 "-" "curl/7.73.0" "172.28.0.1"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:31 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:03:38 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:03:46 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:03:54 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:04:01 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:04:09 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+backend-1   | INFO:     Started server process [1]
+backend-1   | INFO:     Waiting for application startup.
+backend-1   | INFO:     Application startup complete.
+backend-1   | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+backend-1   | INFO:     127.0.0.1:58926 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:39230 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:44974 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:51722 - "GET /api/ready HTTP/1.1" 200 OK
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:04:17 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:04:24 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:04:32 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:04:39 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:04:47 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:04:54 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:05:02 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:05:09 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:05:17 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:05:25 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:05:33 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:05:40 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:05:48 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:05:55 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:06:03 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:06:10 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:06:18 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:06:25 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:06:33 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:06:41 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:06:48 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:06:56 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:07:04 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:07:11 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:07:19 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:07:26 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:07:34 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:07:41 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:07:49 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:07:56 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+db-1        | The files belonging to this database system will be owned by user "postgres".
+db-1        | This user must also own the server process.
+db-1        | 
+db-1        | The database cluster will be initialized with locale "en_US.utf8".
+db-1        | The default database encoding has accordingly been set to "UTF8".
+db-1        | The default text search configuration will be set to "english".
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:08:04 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:08:12 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:08:19 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:08:27 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:08:35 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:08:42 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+frontend-1  | 172.28.0.6 - - [15/Dec/2026:02:08:50 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "127.0.0.1"
+frontend-1  | 127.0.0.1 - - [15/Dec/2026:02:08:57 +0000] "GET / HTTP/1.1" 200 411 "-" "Wget" "-"
+backend-1   | INFO:     172.28.0.6:34692 - "GET /api/health HTTP/1.1" 200 OK
+backend-1   | INFO:     172.28.0.6:34692 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:35218 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:40350 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:42124 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:52710 - "GET /api/ready HTTP/1.1" 200 OK
+db-1        | 
+db-1        | Data page checksums are disabled.
+db-1        | 
+db-1        | fixing permissions on existing directory /var/lib/postgresql/data ... ok
+db-1        | creating subdirectories ... ok
+db-1        | selecting dynamic shared memory implementation ... posix
+db-1        | selecting default max_connections ... 100
+db-1        | selecting default shared_buffers ... 128MB
+db-1        | selecting default time zone ... Etc/UTC
+db-1        | creating configuration files ... ok
+db-1        | running bootstrap script ... ok
+db-1        | performing post-bootstrap initialization ... ok
+db-1        | initdb: warning: enabling "trust" authentication for local connections
+db-1        | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+db-1        | syncing data to disk ... ok
+db-1        | 
+db-1        | 
+db-1        | Success. You can now start the database server using:
+db-1        | 
+db-1        |     pg_ctl -D /var/lib/postgresql/data -l logfile start
+db-1        | 
+backend-1   | INFO:     127.0.0.1:53990 - "GET /api/ready HTTP/1.1" 200 OK
+db-1        | waiting for server to start....2026-12-15 02:02:02.446 UTC [48] LOG:  starting PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1        | 2026-12-15 02:02:02.514 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1        | 2026-12-15 02:02:02.718 UTC [51] LOG:  database system was shut down at 2026-12-15 02:02:00 UTC
+db-1        | 2026-12-15 02:02:02.796 UTC [48] LOG:  database system is ready to accept connections
+db-1        |  done
+db-1        | server started
+db-1        | CREATE DATABASE
+db-1        | 
+db-1        | 
+db-1        | /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+db-1        | 
+db-1        | waiting for server to shut down...2026-12-15 02:02:03.662 UTC [48] LOG:  received fast shutdown request
+db-1        | .2026-12-15 02:02:03.722 UTC [48] LOG:  aborting any active transactions
+db-1        | 2026-12-15 02:02:03.727 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
+db-1        | 2026-12-15 02:02:03.732 UTC [49] LOG:  shutting down
+db-1        | 2026-12-15 02:02:03.806 UTC [49] LOG:  checkpoint starting: shutdown immediate
+db-1        | .2026-12-15 02:02:04.838 UTC [49] LOG:  checkpoint complete: wrote 935 buffers (5.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.151 s, sync=0.632 s, total=1.107 s; sync files=301, longest=0.259 s, average=0.003 s; distance=4346 kB, estimate=4346 kB; lsn=0/1943060, redo lsn=0/1943060
+db-1        | 2026-12-15 02:02:04.851 UTC [48] LOG:  database system is shut down
+db-1        |  done
+db-1        | server stopped
+db-1        | 
+backend-1   | INFO:     127.0.0.1:42352 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:55460 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43202 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43212 - "POST /api/documents/resume HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43212 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43212 - "POST /api/analysis/4e1688c3-5e7a-40ed-a207-fa9b78b15ab8?resume_id=99ee9392-6491-4847-9f59-dcf21511dedd HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43212 - "POST /api/chat HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:43212 - "GET /api/documents HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:53920 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:38504 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     Shutting down
+db-1        | PostgreSQL init process complete; ready for start up.
+db-1        | 
+db-1        | 2026-12-15 02:02:05.087 UTC [1] LOG:  starting PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1        | 2026-12-15 02:02:05.112 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1        | 2026-12-15 02:02:05.112 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1        | 2026-12-15 02:02:05.255 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+backend-1   | INFO:     Waiting for application shutdown.
+backend-1   | INFO:     Application shutdown complete.
+db-1        | 2026-12-15 02:02:05.384 UTC [70] LOG:  database system was shut down at 2026-12-15 02:02:04 UTC
+backend-1   | INFO:     Finished server process [1]
+backend-1   | INFO:     Started server process [1]
+backend-1   | INFO:     Waiting for application startup.
+backend-1   | INFO:     Application startup complete.
+backend-1   | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+backend-1   | INFO:     127.0.0.1:45302 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:56176 - "GET /api/documents HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:56176 - "GET /api/health HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:56176 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     172.28.0.6:52420 - "GET /api/health HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:41402 - "GET /api/ready HTTP/1.1" 200 OK
+db-1        | 2026-12-15 02:02:05.470 UTC [1] LOG:  database system is ready to accept connections
+db-1        | 2026-12-15 02:06:06.810 UTC [1] LOG:  received fast shutdown request
+db-1        | 2026-12-15 02:06:06.897 UTC [1] LOG:  aborting any active transactions
+db-1        | 2026-12-15 02:06:06.898 UTC [94] FATAL:  terminating connection due to administrator command
+db-1        | 2026-12-15 02:06:06.913 UTC [1] LOG:  background worker "logical replication launcher" (PID 73) exited with exit code 1
+db-1        | 2026-12-15 02:06:06.916 UTC [68] LOG:  shutting down
+db-1        | 2026-12-15 02:06:06.997 UTC [68] LOG:  checkpoint starting: shutdown immediate
+db-1        | 2026-12-15 02:06:07.964 UTC [68] LOG:  checkpoint complete: wrote 320 buffers (2.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.132 s, sync=0.580 s, total=1.048 s; sync files=151, longest=0.285 s, average=0.004 s; distance=1568 kB, estimate=1568 kB; lsn=0/1ACB148, redo lsn=0/1ACB148
+db-1        | 2026-12-15 02:06:07.991 UTC [1] LOG:  database system is shut down
+db-1        | 
+backend-1   | INFO:     127.0.0.1:45312 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:51658 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:40940 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:51762 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     Shutting down
+backend-1   | INFO:     Waiting for application shutdown.
+backend-1   | INFO:     Application shutdown complete.
+db-1        | PostgreSQL Database directory appears to contain a database; Skipping initialization
+db-1        | 
+backend-1   | INFO:     Finished server process [1]
+backend-1   | INFO:     Started server process [1]
+backend-1   | INFO:     Waiting for application startup.
+db-1        | 2026-12-15 02:06:11.988 UTC [1] LOG:  starting PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1        | 2026-12-15 02:06:11.989 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1        | 2026-12-15 02:06:11.989 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+backend-1   | INFO:     Application startup complete.
+backend-1   | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+backend-1   | INFO:     127.0.0.1:50806 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:33546 - "GET /api/ready HTTP/1.1" 200 OK
+db-1        | 2026-12-15 02:06:12.163 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1        | 2026-12-15 02:06:12.376 UTC [29] LOG:  database system was shut down at 2026-12-15 02:06:07 UTC
+db-1        | 2026-12-15 02:06:12.469 UTC [1] LOG:  database system is ready to accept connections
+backend-1   | INFO:     127.0.0.1:36044 - "GET /api/ready HTTP/1.1" 200 OK
+backend-1   | INFO:     127.0.0.1:50304 - "GET /api/ready HTTP/1.1" 200 OK
+redis-1     | 1:C 15 Dec 2026 02:01:59.258 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+redis-1     | 1:C 15 Dec 2026 02:01:59.258 * Redis version=7.4.12, bits=64, commit=00000000, modified=0, pid=1, just started
+redis-1     | 1:C 15 Dec 2026 02:01:59.258 * Configuration loaded
+redis-1     | 1:M 15 Dec 2026 02:01:59.261 * monotonic clock: POSIX clock_gettime
+redis-1     | 1:M 15 Dec 2026 02:01:59.271 * Running mode=standalone, port=6379.
+redis-1     | 1:M 15 Dec 2026 02:01:59.273 * Server initialized
+redis-1     | 1:M 15 Dec 2026 02:01:59.389 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+redis-1     | 1:M 15 Dec 2026 02:01:59.630 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+redis-1     | 1:M 15 Dec 2026 02:01:59.630 * Ready to accept connections tcp

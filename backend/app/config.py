@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     bedrock_temperature: float | None = Field(
         default=0, ge=0, le=1, allow_inf_nan=False
     )
+    # One bounded repair attempt for a rejected structured generation.  The
+    # repair is a separate provider call; validation is never relaxed and no new
+    # evidence is introduced.
+    llm_repair_enabled: bool = True
     embedding_model_id: str = "amazon.titan-embed-text-v2:0"
     embedding_dimensions: Literal[256, 512, 1024] = 1024
     embedding_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)

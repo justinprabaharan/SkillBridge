@@ -1,0 +1,22 @@
+# Opt-in local Bedrock overlay.  It is not used by default and never provisions
+# AWS resources.
+#
+#   AWS_DIR="$HOME/.aws" AWS_PROFILE=skillbridge-dev \
+#     docker compose -f docker-compose.yml -f docker-compose.local.yml \
+#       -f docker-compose.bedrock.yml up -d backend proxy
+#
+# AWS_DIR must point at an existing host directory.  It is mounted read-only,
+# so neither credentials nor config can be modified by the container and no key
+# is baked into the image.  Short-lived environment credentials are an
+# alternative; see docs/DOCKER_DEPLOYMENT.md.
+name: skillbridge
+
+services:
+  backend:
+    environment:
+      LLM_PROVIDER: bedrock
+      AWS_PROFILE: ${AWS_PROFILE:-default}
+      AWS_REGION: ${AWS_REGION:-ap-southeast-2}
+      BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-amazon.nova-lite-v1:0}
+    volumes:
+      - ${AWS_DIR:?Set AWS_DIR to an existing host .aws directory}:/home/app/.aws:ro

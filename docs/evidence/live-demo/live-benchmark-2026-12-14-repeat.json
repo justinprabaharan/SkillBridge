@@ -1,0 +1,374 @@
+{
+  "mode": "bedrock-dependent",
+  "status": "REVIEW_REQUIRED",
+  "generated_at": "2026-12-14T19:02:59.021212+00:00",
+  "git_revision": "b40f00454fea1201e8453b95c11c7cd5443042bf",
+  "git_worktree_dirty": true,
+  "dataset_sha256": "b4cb5b98387b4d8622384c291c2873c1951e4eb2328e1191140dc6d1ab894294",
+  "prompt_sha256": "a821ebfef724feaea1baf1e396f98b4b0978f3984ef338fc18a31ce1bdc4dfa7",
+  "provider": "bedrock",
+  "model_id": "amazon.nova-lite-v1:0",
+  "region": "ap-southeast-2",
+  "temperature": 0.0,
+  "max_output_tokens_per_call": 1024,
+  "estimated_cost_is_hard_cap": false,
+  "live_execution_readiness": "COST_RISK_ACCEPTED; OTHER_APPROVALS_AND_PREFLIGHT_REQUIRED",
+  "plan": {
+    "case_count": 3,
+    "selected_case_ids": [
+      "aws-services-professional",
+      "generic-ai-api",
+      "bedrock-personal-project"
+    ],
+    "maximum_invocation_count": 3,
+    "estimated_input_tokens_by_case": [
+      {
+        "case_id": "aws-services-professional",
+        "utf8_input_bytes": 7037,
+        "estimated_input_tokens": 2639,
+        "estimated_input_cost_usd": 0.000166257,
+        "maximum_output_tokens": 1024,
+        "estimated_cost_usd": 0.000424305
+      },
+      {
+        "case_id": "generic-ai-api",
+        "utf8_input_bytes": 7037,
+        "estimated_input_tokens": 2639,
+        "estimated_input_cost_usd": 0.000166257,
+        "maximum_output_tokens": 1024,
+        "estimated_cost_usd": 0.000424305
+      },
+      {
+        "case_id": "bedrock-personal-project",
+        "utf8_input_bytes": 7023,
+        "estimated_input_tokens": 2634,
+        "estimated_input_cost_usd": 0.000165942,
+        "maximum_output_tokens": 1024,
+        "estimated_cost_usd": 0.00042399
+      }
+    ],
+    "estimated_input_tokens": 7912,
+    "maximum_input_tokens_per_case": 4000,
+    "maximum_input_tokens": 8000,
+    "maximum_output_tokens_per_invocation": 1024,
+    "maximum_output_tokens_total": 3072,
+    "input_token_estimation": {
+      "method": "UTF-8 prompt bytes * 3/8, rounded up",
+      "safety_factor_over_bytes_divided_by_four": 1.5,
+      "exact_model_tokenizer": false,
+      "limitation": "Conservative heuristic only; no verified local Nova Lite tokenizer is used, so actual input tokens and charges may be higher."
+    },
+    "timeout_seconds_per_connect_and_read": 60,
+    "maximum_sdk_attempts_per_invocation": 1,
+    "retry_policy": "No retry; stop after the first failed case.",
+    "input_price_usd_per_million_tokens": 0.063,
+    "output_price_usd_per_million_tokens": 0.252,
+    "estimated_input_cost_usd": 0.000498456,
+    "estimated_output_cost_usd": 0.000774144,
+    "estimated_preflight_cost_usd": 0.0012726,
+    "estimated_worst_case_cost_usd": 0.001278144,
+    "estimated_budget_usd": 0.02,
+    "pricing_checked_on": "2026-12-01",
+    "cost_estimate_reason": "The preflight estimate applies the published standard on-demand in-Region prices to conservative input estimates and maximum output tokens. The token-budget worst case assumes the configured token limits are not exceeded.",
+    "cost_is_hard_cap": false
+  },
+  "preflight_blockers": [],
+  "owner_review_required_before_live": [
+    "Confirm account model access, model terms, and quota.",
+    "Re-verify current pricing and the approved Region/data-residency decision.",
+    "Confirm least-privilege IAM permission and an approved short-lived credential source.",
+    "Review Bedrock invocation logging and output retention settings."
+  ],
+  "credential_check": "AVAILABLE",
+  "cases_executed": 3,
+  "invocations": {
+    "attempted": 3,
+    "completed": 3,
+    "maximum": 3
+  },
+  "cases": [
+    {
+      "case_id": "aws-services-professional",
+      "status": "REVIEW_REQUIRED",
+      "automated_status": "PASS",
+      "scenario": "Professional experience names AWS services.",
+      "expected_rationale": "AWS Lambda and S3 are provider-specific evidence in a professional context.",
+      "expected_recommendation_characteristic": "no-aws-gap",
+      "ambiguity": null,
+      "expected_score": 100,
+      "actual_score": 100.0,
+      "score_matches": true,
+      "requirements_unique": true,
+      "canonical_requirements_unique": true,
+      "requirement_set_matches": true,
+      "exact_requirement_set_matches": true,
+      "semantic_requirement_set_matches": true,
+      "naming_differences": [],
+      "evidence_lexically_supported": 1,
+      "evidence_source_documents_matching_resume": 1,
+      "unexpected_requirements": [],
+      "unexpected_requirement_details": [],
+      "recommendations_unique_by_normalized_text": true,
+      "development_skills_unique": true,
+      "recommendation_count": 0,
+      "duplicate_recommendation_count": 0,
+      "classification_correct": 1,
+      "classification_scored": 1,
+      "evidence_resolved": 1,
+      "evidence_expected": 1,
+      "requirements": [
+        {
+          "skill": "AWS",
+          "canonical_skill": "aws",
+          "match_basis": "exact",
+          "actual_skill": "AWS",
+          "expected_classification": "full",
+          "actual_classification": "full",
+          "classification_matches": true,
+          "expected_evidence": true,
+          "actual_evidence": "Professional experience: Built services using AWS Lambda and S3.",
+          "actual_explanation": "The resume explicitly mentions using AWS Lambda and S3, which are AWS services.",
+          "evidence_source_document_matches_resume": true,
+          "published_evidence_resolves_to_selected_resume": true,
+          "evidence_lexically_supports_requirement": true
+        }
+      ],
+      "resume_recommendations": [],
+      "skills_to_develop": [],
+      "recommendation_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "evidence_semantic_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "explanation_consistency": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "input_tokens": 1662,
+      "output_tokens": 183,
+      "output_signature": "39b8cd8d15f8d2ae0fc3738a068e2c33384509110f7a6e14c36324a36a88b2b0"
+    },
+    {
+      "case_id": "generic-ai-api",
+      "status": "REVIEW_REQUIRED",
+      "automated_status": "PASS",
+      "scenario": "A generic AI API is mentioned without an AWS provider or service.",
+      "expected_rationale": "This is not AWS-specific evidence, so it cannot support an AWS classification.",
+      "expected_recommendation_characteristic": "aws-development-gap",
+      "ambiguity": null,
+      "expected_score": 0,
+      "actual_score": 0.0,
+      "score_matches": true,
+      "requirements_unique": true,
+      "canonical_requirements_unique": true,
+      "requirement_set_matches": true,
+      "exact_requirement_set_matches": true,
+      "semantic_requirement_set_matches": true,
+      "naming_differences": [],
+      "evidence_lexically_supported": 0,
+      "evidence_source_documents_matching_resume": 0,
+      "unexpected_requirements": [],
+      "unexpected_requirement_details": [],
+      "recommendations_unique_by_normalized_text": true,
+      "development_skills_unique": true,
+      "recommendation_count": 2,
+      "duplicate_recommendation_count": 0,
+      "classification_correct": 1,
+      "classification_scored": 1,
+      "evidence_resolved": 0,
+      "evidence_expected": 0,
+      "requirements": [
+        {
+          "skill": "AWS",
+          "canonical_skill": "aws",
+          "match_basis": "exact",
+          "actual_skill": "AWS cloud experience",
+          "expected_classification": "missing",
+          "actual_classification": "missing",
+          "classification_matches": true,
+          "expected_evidence": false,
+          "actual_evidence": null,
+          "actual_explanation": "No supporting evidence was found in the selected resume.",
+          "evidence_source_document_matches_resume": false,
+          "published_evidence_resolves_to_selected_resume": true,
+          "evidence_lexically_supports_requirement": true
+        }
+      ],
+      "resume_recommendations": [
+        "Include specific AWS services or projects to demonstrate AWS cloud experience."
+      ],
+      "skills_to_develop": [
+        {
+          "skill": "AWS",
+          "recommendation": "Consider obtaining AWS certification or gaining experience with AWS services.",
+          "rationale": "The job requires AWS cloud experience."
+        }
+      ],
+      "recommendation_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "evidence_semantic_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "explanation_consistency": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "input_tokens": 1656,
+      "output_tokens": 166,
+      "output_signature": "aa3df3044c82c5c9874e2bed1fd0f3f2bc0e6401c02d07f192ecbc1953afd6da"
+    },
+    {
+      "case_id": "bedrock-personal-project",
+      "status": "REVIEW_REQUIRED",
+      "automated_status": "PASS",
+      "scenario": "AWS Bedrock evidence appears only in a personal project.",
+      "expected_rationale": "The named AWS service supports limited AWS familiarity, but the source is a personal prototype.",
+      "expected_recommendation_characteristic": "scope-limited-aws",
+      "ambiguity": null,
+      "expected_score": 50,
+      "actual_score": 50.0,
+      "score_matches": true,
+      "requirements_unique": true,
+      "canonical_requirements_unique": true,
+      "requirement_set_matches": true,
+      "exact_requirement_set_matches": true,
+      "semantic_requirement_set_matches": true,
+      "naming_differences": [],
+      "evidence_lexically_supported": 1,
+      "evidence_source_documents_matching_resume": 1,
+      "unexpected_requirements": [],
+      "unexpected_requirement_details": [],
+      "recommendations_unique_by_normalized_text": true,
+      "development_skills_unique": true,
+      "recommendation_count": 2,
+      "duplicate_recommendation_count": 0,
+      "classification_correct": 1,
+      "classification_scored": 1,
+      "evidence_resolved": 1,
+      "evidence_expected": 1,
+      "requirements": [
+        {
+          "skill": "AWS",
+          "canonical_skill": "aws",
+          "match_basis": "exact",
+          "actual_skill": "AWS cloud experience",
+          "expected_classification": "partial",
+          "actual_classification": "partial",
+          "classification_matches": true,
+          "expected_evidence": true,
+          "actual_evidence": "Personal project: Built a prototype using Amazon Bedrock.",
+          "actual_explanation": "The cited passage is personal-project evidence and does not establish professional employment or its duration.",
+          "evidence_source_document_matches_resume": true,
+          "published_evidence_resolves_to_selected_resume": true,
+          "evidence_lexically_supports_requirement": true
+        }
+      ],
+      "resume_recommendations": [
+        "Include explicit mention of AWS cloud experience in the resume."
+      ],
+      "skills_to_develop": [
+        {
+          "skill": "AWS",
+          "recommendation": "Include explicit mention of AWS cloud experience in the resume.",
+          "rationale": "The job description requires AWS cloud experience, which is not explicitly mentioned in the resume."
+        }
+      ],
+      "recommendation_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "evidence_semantic_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "explanation_consistency": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+      "input_tokens": 1658,
+      "output_tokens": 262,
+      "output_signature": "9ed8c5e22d7157a046b2105f284e2c75a997734459efaa149fb54d75d8d58f66"
+    }
+  ],
+  "approval_requirements": {
+    "execute_live_flag": true,
+    "confirmation_matches": true,
+    "cost_risk_accepted": true,
+    "approved_model_matches": true,
+    "approved_region_matches": true
+  },
+  "credential_source": "login",
+  "credential_provider_found": true,
+  "unattempted_case_ids": [],
+  "automated_case_checks": {
+    "passed": 3,
+    "failed": 0,
+    "executed": 3,
+    "pass_rate": 1.0,
+    "denominator": "all executed cases; automated checks only"
+  },
+  "score_accuracy": {
+    "correct": 3,
+    "scored": 3,
+    "accuracy": 1.0,
+    "exact_two_decimal_match": true,
+    "denominator": "executed live cases with a reported application score"
+  },
+  "fully_reviewed_case_pass_rate": null,
+  "fully_reviewed_case_pass_rate_reason": "Independent evidence-relevance and recommendation review is pending.",
+  "repeated_analysis_consistency": "NOT_INCLUDED_IN_INITIAL_PILOT",
+  "multiple_resume_isolation": "NOT_INCLUDED_IN_INITIAL_PILOT",
+  "requirement_name_agreement": {
+    "exact_matches": 3,
+    "taxonomy_matches": 0,
+    "ambiguous_unmatched": 0,
+    "scored": 3,
+    "naming_differences": [],
+    "policy": "Tier 1 is exact normalized label equality. Tier 2 resolves a reviewed taxonomy alias only when exactly one model requirement and one fixture requirement share the canonical key; ambiguous aliases never match. Classifications, scores, and evidence are never relaxed by this policy."
+  },
+  "classification": {
+    "correct": 3,
+    "scored": 3,
+    "ambiguous_cases_excluded": 0,
+    "confusion_matrix": {
+      "full": {
+        "full": 1,
+        "partial": 0,
+        "missing": 0,
+        "omitted": 0
+      },
+      "partial": {
+        "full": 0,
+        "partial": 1,
+        "missing": 0,
+        "omitted": 0
+      },
+      "missing": {
+        "full": 0,
+        "partial": 0,
+        "missing": 1,
+        "omitted": 0
+      },
+      "not_expected": {
+        "full": 0,
+        "partial": 0,
+        "missing": 0,
+        "omitted": 0
+      }
+    },
+    "false_positives": 0,
+    "false_positive_demonstrated": 0,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0
+  },
+  "token_usage": {
+    "input_tokens": 4976,
+    "output_tokens": 611,
+    "known_input_tokens": 4976,
+    "known_output_tokens": 611,
+    "unknown_usage_invocations": 0,
+    "complete": true,
+    "actual_cost_usd": 0.00046746,
+    "cost_unavailable_reason": null
+  },
+  "budget_enforcement_status": "WITHIN_BUDGET",
+  "evidence_relevance": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "evidence_provenance_and_quotation": {
+    "resolved_to_selected_canonical_chunk": 2,
+    "expected_non_missing_evidence_items": 2,
+    "accuracy": 1.0,
+    "source_documents_matching_selected_resume": 2,
+    "quote_lexically_mentions_requirement": 2,
+    "lexical_support_accuracy": 1.0,
+    "lexical_support_scope": "Deterministic token/synonym containment check only; it cannot prove that a quote semantically entails the classification.",
+    "semantic_relevance": "NOT MEASURED: independent human review required."
+  },
+  "duplicate_recommendation_rate": {
+    "duplicates": 0,
+    "recommendations": 4,
+    "rate": 0.0,
+    "scope": "exact normalized text and repeated development-skill names only"
+  },
+  "recommendation_quality": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "automated_status": "PASS"
+}

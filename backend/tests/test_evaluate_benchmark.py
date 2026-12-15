@@ -911,3 +911,209 @@ def test_actual_cost_overrun_stops_the_remaining_cases(
     assert report["unattempted_case_ids"] == [evaluate_benchmark.PILOT_CASE_IDS[2]]
     assert fake_provider.generate.call_count == 2
     client.assert_not_called()
+
+
+# --- Requirement-name normalization (taxonomy) regression tests -------------
+#
+# These cover the observed live failure: the model returned
+# "AWS cloud experience" where the fixture expected "AWS".  Exact equality made
+# every strict check fail even though the classification and score matched.
+# The fix must resolve that naming difference without relaxing anything else.
+
+
+def taxonomy_provider(
+    requirements: list[tuple[str, str, str | None]],
+) -> Mock:
+    """Return a provider that emits the given (skill, classification, quote) list."""
+    provider = Mock()
+
+    def generate(_system: str, user: str) -> GenerationResult:
+        chunk = json.loads(user)["resume_chunks"][0]
+        payload = []
+        for skill, classification, quote in requirements:
+            requirement: dict[str, object] = {
+                "skill": skill,
+                "normalized_skill": skill.casefold(),
+                "importance": "required",
+                "description": f"Required: {skill}.",
+                "classification": classification,
+                "evidence": None,
+                "explanation": "Synthetic evaluation classification.",
+            }
+            if quote is not None:
+                start = chunk["text"].index(quote)
+                requirement["evidence_reference"] = {
+                    "source_document_id": chunk["document_id"],
+                    "chunk_id": chunk["chunk_id"],
+                    "start_offset": start,
+                    "end_offset": start + len(quote),
+                    "evidence_type": (
+                        "direct" if classification == "full" else "partial"
+                    ),
+                }
+            payload.append(requirement)
+        return GenerationResult(
+            text=json.dumps(
+                {
+                    "requirements": payload,
+                    "resume_recommendations": [],
+                    "skills_to_develop": [],
+                }
+            ),
+            stop_reason="end_turn",
+        )
+
+    provider.generate.side_effect = generate
+    return provider
+
+
+def aws_case() -> dict:
+    return {
+        "id": "aws-phrase-label",
+        "scenario": "AWS services in professional work, phrase-labelled requirement",
+        "resume": "Professional experience: Built services using AWS Lambda and S3.",
+        "job": "Required: AWS cloud experience.",
+        "expected_rationale": "AWS Lambda and S3 are provider-specific evidence.",
+        "expected": {
+            "requirements": [
+                {"skill": "AWS", "classification": "full", "evidence": "selected-resume"}
+            ],
+            "score": 100,
+            "recommendations": "no-aws-gap",
+        },
+    }
+
+
+def test_taxonomy_resolves_phrase_label_to_canonical_requirement() -> None:
+    provider = evaluate_benchmark._CaptureProvider(
+        taxonomy_provider([("AWS cloud experience", "full", "Built services using AWS Lambda and S3.")])
+    )
+
+    result = evaluate_benchmark._check_live_case(aws_case(), provider, 1)
+
+    assert result["automated_status"] == "PASS"
+    assert result["exact_requirement_set_matches"] is False
+    assert result["semantic_requirement_set_matches"] is True
+    assert result["requirement_set_matches"] is False
+    assert result["unexpected_requirements"] == []
+    assert result["requirements"][0]["match_basis"] == "taxonomy"
+    assert result["requirements"][0]["actual_skill"] == "AWS cloud experience"
+    assert result["naming_differences"] == [
+        {
+            "expected_skill": "AWS",
+            "actual_skill": "AWS cloud experience",
+            "canonical_skill": "aws",
+        }
+    ]
+    assert result["classification_correct"] == result["classification_scored"] == 1
+
+
+def test_taxonomy_does_not_relax_a_wrong_classification() -> None:
+    provider = evaluate_benchmark._CaptureProvider(
+        taxonomy_provider([("AWS cloud experience", "partial", "Built services using AWS Lambda and S3.")])
+    )
+
+    result = evaluate_benchmark._check_live_case(aws_case(), provider, 1)
+
+    assert result["requirements"][0]["match_basis"] == "taxonomy"
+    assert result["requirements"][0]["classification_matches"] is False
+    assert result["automated_status"] == "FAIL"
+
+
+def test_taxonomy_does_not_conflate_distinct_technologies() -> None:
+    case = {
+        "id": "java-vs-javascript",
+        "scenario": "Only JavaScript is evidenced",
+        "resume": "Professional experience: Used JavaScript in browser applications.",
+        "job": "Required: Java and JavaScript development.",
+        "expected_rationale": "JavaScript must not be cross-matched to Java.",
+        "expected": {
+            "requirements": [
+                {"skill": "Java", "classification": "missing", "evidence": None},
+                {"skill": "JavaScript", "classification": "full", "evidence": "selected-resume"},
+            ],
+            "score": 50,
+            "recommendations": "do-not-cross-match",
+        },
+    }
+    provider = evaluate_benchmark._CaptureProvider(
+        taxonomy_provider([("JavaScript", "full", "Used JavaScript in browser applications.")])
+    )
+
+    result = evaluate_benchmark._check_live_case(case, provider, 1)
+
+    java = next(item for item in result["requirements"] if item["skill"] == "Java")
+    assert java["match_basis"] == "none"
+    assert java["actual_classification"] is None
+    assert java["classification_matches"] is False
+    assert result["automated_status"] == "FAIL"
+
+
+def test_ambiguous_alias_never_matches() -> None:
+    expected = [{"skill": "AWS", "classification": "full", "evidence": "selected-resume"}]
+    actual = [
+        SimpleNamespace(normalized_skill="AWS cloud", skill="AWS cloud"),
+        SimpleNamespace(
+            normalized_skill="AWS cloud experience", skill="AWS cloud experience"
+        ),
+    ]
+
+    resolutions, canonical_groups = evaluate_benchmark._resolve_requirements(expected, actual)
+
+    _, canonical_key, observed, basis = resolutions[0]
+    assert canonical_key == "aws"
+    assert observed is None
+    assert basis == "ambiguous"
+    assert len(canonical_groups["aws"]) == 2
+
+
+def test_canonical_taxonomy_merges_only_reviewed_aliases() -> None:
+    from scripts.skill_taxonomy import canonical_skill_key
+
+    assert canonical_skill_key("AWS cloud experience") == "aws"
+    assert canonical_skill_key("Amazon Web Services") == "aws"
+    assert canonical_skill_key("aws") == "aws"
+    assert canonical_skill_key("Python experience") == "python"
+    assert canonical_skill_key("Postgres") == canonical_skill_key("PostgreSQL")
+    assert canonical_skill_key("JavaScript") != canonical_skill_key("Java")
+    assert canonical_skill_key("Cloud experience") == "cloud"
+
+
+def test_evidence_lexical_support_is_conservative() -> None:
+    from scripts.skill_taxonomy import evidence_mentions_skill
+
+    assert evidence_mentions_skill("Built services using AWS Lambda and S3.", "AWS")
+    assert evidence_mentions_skill("Personal project: Built a prototype using Amazon Bedrock.", "AWS")
+    assert not evidence_mentions_skill("Integrated a generic generative AI API.", "AWS")
+    assert not evidence_mentions_skill("Used JavaScript in browser applications.", "Java")
+    assert not evidence_mentions_skill(None, "AWS")
+
+
+def test_live_case_records_lexical_evidence_support_separately_from_provenance() -> None:
+    provider = evaluate_benchmark._CaptureProvider(
+        taxonomy_provider([("AWS cloud experience", "full", "Built services using AWS Lambda and S3.")])
+    )
+
+    result = evaluate_benchmark._check_live_case(aws_case(), provider, 1)
+
+    assert result["evidence_resolved"] == result["evidence_expected"] == 1
+    assert result["evidence_lexically_supported"] == 1
+    assert result["evidence_source_documents_matching_resume"] == 1
+    assert (
+        result["requirements"][0]["evidence_lexically_supports_requirement"] is True
+    )
+
+
+def test_aws_professional_fixture_remains_a_full_evidence_expectation() -> None:
+    """Guard the historical fixture against being weakened to force a pass."""
+    case = next(
+        item
+        for item in evaluate_benchmark._load_cases()
+        if item["id"] == "aws-services-professional"
+    )
+    requirement = case["expected"]["requirements"][0]
+
+    assert requirement["skill"] == "AWS"
+    assert requirement["classification"] == "full"
+    assert requirement["evidence"] == "selected-resume"
+    assert case["expected"]["score"] == 100

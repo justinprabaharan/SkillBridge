@@ -924,7 +924,18 @@ def test_chat_sends_only_selected_owned_documents_to_provider(
         assert {
             item["document"] for item in prompt["retrieved_evidence"]
         } <= {"resume", "job"}
-        assert prompt["validated_analysis"] == analysis
+        # The analysis is not a source: its per-requirement evidence metadata
+        # (including chunk IDs) must not reach the chat prompt as a second ID
+        # namespace the model could cite.
+        expected_analysis = {
+            **analysis,
+            "requirements": [
+                {key: value for key, value in item.items() if key != "evidence_source"}
+                for item in analysis["requirements"]
+            ],
+        }
+        assert prompt["validated_analysis"] == expected_analysis
+        assert "evidence_source" not in json.dumps(prompt["validated_analysis"])
         assert prompt["selected_documents"]["resume"] == {
             "document_id": resume["id"], "filename": resume["filename"],
         }

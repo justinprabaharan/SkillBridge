@@ -1,0 +1,53 @@
+# Local, loopback-only development overlay for docker-compose.yml.
+#
+#   cp .env.example .env          # local defaults, then edit passwords if desired
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#   open http://localhost:8080
+#
+# This overlay keeps the same images, database, Redis, migration service, and
+# Caddy edge as the production-like stack.  It changes only local exposure,
+# mock-provider defaults, and development identity.  It never enables production.
+name: skillbridge
+
+services:
+  backend:
+    environment:
+      ENVIRONMENT: development
+      LLM_PROVIDER: ${LOCAL_LLM_PROVIDER:-mock}
+      DEVELOPMENT_IDENTITY_ENABLED: "true"
+      OIDC_ISSUER: ""
+      OIDC_JWKS_URI: ""
+      OIDC_CLIENT_ID: ""
+      OIDC_AUDIENCE: ""
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      EMBEDDING_LIVE_EXECUTION_ENABLED: ${EMBEDDING_LIVE_EXECUTION_ENABLED:-false}
+      RETRIEVAL_MODE: ${RETRIEVAL_MODE:-lexical}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+    ports: !override
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build:
+      args:
+        # Same-origin /api routing through the local Caddy edge.  No public URL is
+        # baked into the image.
+        VITE_API_BASE_URL: ""
+        VITE_OIDC_ISSUER: ""
+        VITE_OIDC_CLIENT_ID: ""
+        VITE_OIDC_REDIRECT_URI: ""
+        VITE_OIDC_AUDIENCE: ""
+        VITE_OIDC_PROVIDER: ""
+        VITE_COGNITO_DOMAIN: ""
+        VITE_OIDC_LOGOUT_REDIRECT_URI: ""
+        VITE_OIDC_GOOGLE_IDP: ""
+        VITE_DEV_IDENTITY: ${VITE_DEV_IDENTITY:-development-user}
+
+  proxy:
+    environment:
+      SITE_ADDRESS: http://localhost
+    ports: !override
+      - "127.0.0.1:8080:80"
+    volumes: !override
+      - ./deploy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config

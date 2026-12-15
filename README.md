@@ -27,7 +27,7 @@ Everything below distinguishes what was verified, what is implemented but unveri
 | OIDC/JWT authentication and owner-scoped data | **Unit-tested locally** against a mock JWKS; no hosted identity provider was exercised |
 | Distributed Redis rate limiting | **Unit-tested locally** with fakes/test doubles; not run against a real Redis instance in this pass |
 | React/Vite frontend workflow, accessibility, delete confirmation, error states | **Verified in a recorded headless-browser run** (mock mode) |
-| Docker Compose and AWS deployment assets | **Implemented, not deployed or verified in this pass** |
+| Docker Compose local stack | **Verified locally with Docker on 2026-12-15** (build, health, connectivity, persistence, migrations); AWS deployment remains unverified |
 | MCP, multi-agent orchestration, autonomous tool use, salary/market data | **Not implemented** (and not claimed) |
 
 The recorded live run is historical evidence, not a reproducible offline check. It used fictional `demo-data` documents only. No live AWS call was made during this cleanup.
@@ -345,6 +345,49 @@ In PostgreSQL mode, documents, analyses, and document-revision counters are dura
 
 ---
 
+## Docker Compose (local)
+
+Prerequisites: Docker Desktop / Docker Engine with Compose v2.24+.
+
+```bash
+cp .env.example .env
+# Replace the two local passwords; .env is ignored by Git.
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.local.yml ps
+```
+
+Open **http://localhost:8080**. The edge routes `/api/*` to FastAPI, PostgreSQL and Redis stay internal, and the database volume survives `docker compose down`. Defaults are mock provider, lexical retrieval, and no AWS calls.
+
+| Task | Command |
+| --- | --- |
+| Follow backend logs | `docker compose -f docker-compose.yml -f docker-compose.local.yml logs -f backend` |
+| Check health | `curl http://localhost:8080/api/health` and `/api/ready` |
+| Run migrations manually | `docker compose -f docker-compose.yml -f docker-compose.local.yml run --rm migrate` |
+| Stop without deleting data | `docker compose -f docker-compose.yml -f docker-compose.local.yml down` (never add `-v` unless you intend to erase volumes) |
+| Run tests | Backend: `cd backend && python -m pytest -q`; frontend: `cd frontend && npm test && npm run build` |
+
+Bedrock is opt-in and requires authorized credentials. The recommended local method mounts `~/.aws` read-only:
+
+```bash
+AWS_DIR="$HOME/.aws" AWS_PROFILE=skillbridge-dev \
+  docker compose -f docker-compose.yml -f docker-compose.local.yml \
+    -f docker-compose.bedrock.yml up -d backend proxy
+```
+
+No key is baked into an image or committed. Missing credentials produce the existing sanitized `502`; there is no mock fallback. The IAM policy, short-lived-credential alternative, troubleshooting, and the AWS ECS/RDS/ElastiCache/S3/CloudFront preparation guide are in [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md).
+
+**Docker limitation:** development identity is accepted only from a direct loopback peer. The browser UI loads, but owner-scoped calls need real OIDC unless tested from inside the backend container. This security behavior was not weakened for Docker.
+
+### Common Docker issues
+
+- **Port 8080 in use:** stop the conflicting process or change the local published port in `docker-compose.local.yml`.
+- **`POSTGRES_PASSWORD is required`:** copy `.env.example` to `.env` before running Compose.
+- **Backend unhealthy:** inspect `docker compose -f docker-compose.yml -f docker-compose.local.yml logs backend`; the database must be healthy and migrations must exit 0.
+- **Browser calls return 403:** expected without OIDC because of the loopback-only development identity rule (see above).
+- **Changing frontend API/OIDC values:** rebuild the frontend image; Vite embeds them at build time.
+
+---
+
 ## API summary
 
 FastAPI serves interactive docs at `http://127.0.0.1:8000/docs` in development.
@@ -391,7 +434,7 @@ Recorded during this documentation/engineering pass on the working tree:
 
 | Check | Result |
 | --- | --- |
-| Backend `pytest -q` | **721 passed, 66 skipped** in ~43 s |
+| Backend `pytest -q` | **742 passed, 66 skipped** |
 | Backend `ruff check .` | **All checks passed** |
 | Backend `mypy app` | **Success: no issues found in 25 source files** |
 | Frontend `npm test` | **28 passed, 0 failed** |
@@ -468,12 +511,12 @@ This constructs no SDK client, resolves no credentials, and calls no AWS endpoin
 
 Implemented deployment assets:
 
-- `docker-compose.yml` runs FastAPI, PostgreSQL/pgvector, Redis, nginx-served frontend, a one-shot Alembic migration service, and Caddy TLS termination.
+- `docker-compose.yml` runs FastAPI, PostgreSQL/pgvector, Redis, nginx-served frontend, a one-shot Alembic migration service, and Caddy TLS termination. `docker-compose.local.yml` is a loopback-only development overlay that was built and verified end to end on 2026-12-15.
 - `deploy/aws/` contains a CloudFormation/EC2/CloudFront demo stack script set with Systems Manager access, Parameter Store configuration, and CloudWatch logs.
 - The API container runs non-root with a read-only root filesystem; health checks and resource limits are defined.
 - PostgreSQL stores documents, chunks, embeddings, analyses, and revision counters; Redis provides distributed rate limiting.
 
-Status: these are **implementation assets, not a verified production deployment**. No deployment, AWS provisioning, load test, cost test, or multi-region run was performed during this pass. The AWS scripts and the Compose stack should be treated as untested-in-this-session until a developer runs them with authorized infrastructure.
+Status: the **local Docker Compose stack was verified** on 2026-12-15 (images, health checks, PostgreSQL/pgvector, Redis, migrations, persistence, non-root users, log redaction). The **AWS deployment remains implementation-only**: no deployment, AWS provisioning, load test, cost test, or multi-region run was performed. See [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md).
 
 Known scalability gaps:
 
@@ -670,7 +713,8 @@ No genuine AI-mode screenshot exists in the repository. The exact safe capture s
 - [docs/embedding-orchestration.md](docs/embedding-orchestration.md) — embedding operations, retries, concurrency.
 - [docs/ai-usage-log.md](docs/ai-usage-log.md) — evidence-based AI usage log and items for developer confirmation.
 - [docs/m4a-verified-synthetic-demo-path.md](docs/m4a-verified-synthetic-demo-path.md) — historical M4a specification, baseline evidence, and status update.
-- [deploy/aws/README.md](deploy/aws/README.md) — deployment assets and operational notes.
+- [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md) — local Docker runbook, verification results, Bedrock credential options, and AWS ECS/RDS/ElastiCache/S3/CloudFront preparation.
+- [deploy/aws/README.md](deploy/aws/README.md) — existing EC2/CloudFront demo deployment assets and operational notes.
 - [backend/tests](backend/tests) — offline test suites and fixtures.
 - [frontend/test](frontend/test) — frontend configuration and auth tests.
 
@@ -688,7 +732,7 @@ No genuine AI-mode screenshot exists in the repository. The exact safe capture s
 | Abstention | Insufficient-evidence flags and no-generation abstention path |
 | Authentication and data isolation | OIDC/JWT verification, owner-scoped routes and SQL |
 | Security controls | Upload limits, rate limits, CORS, headers, production fail-closed config |
-| Tests and evaluation | 721 offline backend tests, 28 frontend tests, deterministic evaluation scripts |
+| Tests and evaluation | 742 offline backend tests, 808 with integration services, 28 frontend tests, deterministic evaluation scripts |
 | Documentation and screenshots | This README, linked evidence gallery, historical live-pilot ledger |
 | AI-assisted development disclosure | [How AI coding tools were used](#how-ai-coding-tools-were-used) and [docs/ai-usage-log.md](docs/ai-usage-log.md) |
 | Retrospective | [What I would do differently](#what-i-would-do-differently) |

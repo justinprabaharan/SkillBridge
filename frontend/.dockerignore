@@ -1,0 +1,17 @@
+# Build context hygiene: the image builds from source and a clean npm ci.
+.git
+.github
+node_modules
+dist
+.vite
+*.tsbuildinfo
+test
+*.test.mjs
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+*.token

@@ -1,0 +1,38 @@
+STEP 1 heading: Understand your fit. Discover your next steps.
+STEP 1 mode notice: Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, not AI; the active result mode is shown after analysis.
+PASS STEP 1 no error alert on first load
+STEP 2 resume indexing line: Vector indexing complete: 7 of 7 chunks.
+PASS STEP 3 two documents uploaded
+PASS STEP 3 resume and job selected
+STEP 4 analysis elapsed seconds: 11.8
+STEP 4 eyebrow: YOUR RESULTS
+PASS STEP 4 result is AI mode, not mock
+PASS STEP 4 alignment score rendered
+STEP 4 score: 62.5%
+PASS STEP 4 at least one verified resume evidence quote rendered
+STEP 4 evidence sources: 6
+PASS STEP 4 skill assessments rendered
+STEP 4 skills: ["Angular","TypeScript","JavaScript","PostgreSQL","React","AWS cloud experience","REST API integration","Python backend development"]
+STEP 4 recommendations: 2
+PASS STEP 4 evidence-backed recommendations rendered
+STEP 5 chat answer: Answer for sample-job.txt
+
+The resume mentions AWS in the technical skills section.
+
+Retrieval check: the retrieved excerpts were judged relevant; 2 keyword candidates, 13 vector candidates, 0 unindexed chunks.
+
+1 cited excerpt of 2 retrieved. Cited excerpts are badged; the full retrieved list is below.
+
+Retrieved document excerpts (2)
+PASS STEP 5 retrieval summary present (hybrid RAG)
+PASS STEP 5 at least one cited excerpt marked Cited
+PASS STEP 5 cited excerpt count
+STEP 6 insufficient-evidence answer: Answer for sample-job.txt
+
+Retrieved passages could not be verified as relevant, so I cannot answer reliably.
+
+Retrieval check: relevance was uncertain; 0 keyword candidates, 13 vector candidates, 0 unindexed chunks.
+
+No document excerpts were retrieved for this question.
+PASS STEP 6 unsupported question abstains instead of inventing evidence
+LIVE_UI_RESULT: ALL CHECKS PASSED

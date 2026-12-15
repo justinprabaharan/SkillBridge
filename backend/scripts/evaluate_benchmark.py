@@ -62,6 +62,10 @@ from app.providers import (  # noqa: E402
     ProviderError,
 )
 from app.scoring import WEIGHTS, calculate_alignment  # noqa: E402
+from scripts.skill_taxonomy import (  # noqa: E402
+    canonical_skill_key,
+    evidence_mentions_skill,
+)
 
 
 def _load_cases() -> list[dict[str, Any]]:
@@ -379,6 +383,50 @@ def _fake_report(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _resolve_requirements(
+    expected_requirements: list[dict[str, Any]],
+    actual_requirements: list[Any],
+) -> tuple[list[tuple[dict[str, Any], str, Any, str]], dict[str, list[Any]]]:
+    """Pair fixture requirements with model requirements on two match tiers.
+
+    Exact normalized label equality is tier one.  A controlled taxonomy alias is
+    tier two and is used only when it is unambiguous on both sides: one actual
+    requirement and one expected requirement share the canonical key.  Anything
+    else stays unmatched, so a naming difference cannot hide a wrong skill.
+    """
+    exact_groups: dict[str, list[Any]] = {}
+    canonical_groups: dict[str, list[Any]] = {}
+    for item in actual_requirements:
+        exact_groups.setdefault(_normalize(item.normalized_skill), []).append(item)
+        canonical_groups.setdefault(
+            canonical_skill_key(item.normalized_skill), []
+        ).append(item)
+    expected_canonical_counts: dict[str, int] = {}
+    for item in expected_requirements:
+        key = canonical_skill_key(item["skill"])
+        expected_canonical_counts[key] = expected_canonical_counts.get(key, 0) + 1
+    resolutions: list[tuple[dict[str, Any], str, Any, str]] = []
+    for item in expected_requirements:
+        exact_candidates = exact_groups.get(_normalize(item["skill"]), [])
+        canonical_key = canonical_skill_key(item["skill"])
+        canonical_candidates = canonical_groups.get(canonical_key, [])
+        observed: Any = None
+        basis = "none"
+        if len(exact_candidates) == 1:
+            observed, basis = exact_candidates[0], "exact"
+        elif len(exact_candidates) > 1:
+            basis = "ambiguous"
+        elif (
+            len(canonical_candidates) == 1
+            and expected_canonical_counts.get(canonical_key, 0) == 1
+        ):
+            observed, basis = canonical_candidates[0], "taxonomy"
+        elif canonical_candidates:
+            basis = "ambiguous"
+        resolutions.append((item, canonical_key, observed, basis))
+    return resolutions, canonical_groups
+
+
 def _check_live_case(
     case: dict[str, Any],
     provider: _CaptureProvider,
@@ -389,18 +437,21 @@ def _check_live_case(
     result, resume_chunks = _analyze(
         provider, case["resume"], case["job"], resume_id, job_id
     )
-    actual = {_normalize(item.normalized_skill): item for item in result.requirements}
     expected = case["expected"]
     expected_requirements = expected["requirements"]
     ambiguous = "ambiguity" in case
+    resolutions, canonical_groups = _resolve_requirements(
+        expected_requirements, result.requirements
+    )
     requirement_results: list[dict[str, Any]] = []
+    naming_differences: list[dict[str, str]] = []
     classifications_correct = 0
     classifications_scored = 0
     evidence_resolved = 0
     evidence_expected = 0
-    for item in expected_requirements:
-        key = _normalize(item["skill"])
-        observed = actual.get(key)
+    evidence_lexically_supported = 0
+    provenance_documents_match = 0
+    for item, canonical_key, observed, basis in resolutions:
         expected_classification = item["classification"]
         classification_matches = (
             observed is not None and observed.classification == expected_classification
@@ -408,16 +459,38 @@ def _check_live_case(
         if not ambiguous:
             classifications_scored += 1
             classifications_correct += int(classification_matches)
+        if basis == "taxonomy":
+            naming_differences.append(
+                {
+                    "expected_skill": item["skill"],
+                    "actual_skill": observed.skill,
+                    "canonical_skill": canonical_key,
+                }
+            )
         expects_evidence = item.get("evidence") is not None
+        quote = observed.evidence if observed is not None else None
+        source = observed.evidence_source if observed is not None else None
+        quote_resolves = (
+            quote is not None
+            and any(quote in chunk.text for chunk in resume_chunks)
+        )
+        document_matches = (
+            observed is not None
+            and (source.document_id == result.resume_id if source is not None else False)
+        )
         if expects_evidence:
             evidence_expected += 1
-            quote = observed.evidence if observed is not None else None
-            evidence_resolved += int(
-                quote is not None and any(quote in chunk.text for chunk in resume_chunks)
+            evidence_resolved += int(quote_resolves)
+            provenance_documents_match += int(document_matches)
+            evidence_lexically_supported += int(
+                evidence_mentions_skill(quote, item["skill"])
             )
         requirement_results.append(
             {
                 "skill": item["skill"],
+                "canonical_skill": canonical_key,
+                "match_basis": basis,
+                "actual_skill": observed.skill if observed is not None else None,
                 "expected_classification": expected_classification,
                 "actual_classification": (
                     observed.classification if observed is not None else None
@@ -426,16 +499,24 @@ def _check_live_case(
                     None if ambiguous else classification_matches
                 ),
                 "expected_evidence": expects_evidence,
-                "actual_evidence": observed.evidence if observed is not None else None,
+                "actual_evidence": quote,
                 "actual_explanation": observed.explanation if observed is not None else None,
+                "evidence_source_document_matches_resume": document_matches,
                 "published_evidence_resolves_to_selected_resume": (
                     observed is not None
                     and (
                         observed.evidence is None
                         if not expects_evidence
-                        else observed.evidence is not None
-                        and any(observed.evidence in chunk.text for chunk in resume_chunks)
+                        else quote_resolves
                     )
+                ),
+                # Lexical support only. Semantic entailment still requires
+                # independent human review and is not claimed here.
+                "evidence_lexically_supports_requirement": (
+                    True
+                    if not expects_evidence
+                    else observed is not None
+                    and evidence_mentions_skill(quote, item["skill"])
                 ),
             }
         )
@@ -443,9 +524,16 @@ def _check_live_case(
     expected_score = expected["score"]
     expected_keys = {_normalize(item["skill"]) for item in expected_requirements}
     actual_keys = {_normalize(item.normalized_skill) for item in result.requirements}
-    unexpected_requirements = sorted(actual_keys - expected_keys)
+    expected_canonical_keys = {
+        canonical_skill_key(item["skill"]) for item in expected_requirements
+    }
+    actual_canonical_keys = set(canonical_groups)
+    unexpected_requirements = sorted(actual_canonical_keys - expected_canonical_keys)
     score_matches = result.alignment_score == expected_score
-    unique_requirements = len(actual) == len(result.requirements)
+    unique_requirements = len(actual_keys) == len(result.requirements)
+    canonical_requirements_unique = len(canonical_groups) == len(result.requirements)
+    exact_requirement_set_matches = actual_keys == expected_keys
+    semantic_requirement_set_matches = actual_canonical_keys == expected_canonical_keys
     resume_recommendation_keys = [_normalize(value) for value in result.resume_recommendations]
     unique_recommendations = len(set(resume_recommendation_keys)) == len(
         resume_recommendation_keys
@@ -460,11 +548,16 @@ def _check_live_case(
         (ambiguous or classifications_correct == classifications_scored)
         and score_matches
         and unique_requirements
-        and actual_keys == expected_keys
+        and canonical_requirements_unique
+        and semantic_requirement_set_matches
         and unique_recommendations
         and development_skills_unique
         and all(
             check["published_evidence_resolves_to_selected_resume"]
+            for check in requirement_results
+        )
+        and all(
+            check["evidence_lexically_supports_requirement"]
             for check in requirement_results
         )
     )
@@ -482,7 +575,13 @@ def _check_live_case(
         "actual_score": result.alignment_score,
         "score_matches": score_matches,
         "requirements_unique": unique_requirements,
-        "requirement_set_matches": actual_keys == expected_keys,
+        "canonical_requirements_unique": canonical_requirements_unique,
+        "requirement_set_matches": exact_requirement_set_matches,
+        "exact_requirement_set_matches": exact_requirement_set_matches,
+        "semantic_requirement_set_matches": semantic_requirement_set_matches,
+        "naming_differences": naming_differences,
+        "evidence_lexically_supported": evidence_lexically_supported,
+        "evidence_source_documents_matching_resume": provenance_documents_match,
         "unexpected_requirements": unexpected_requirements,
         "unexpected_requirement_details": [
             {
@@ -490,7 +589,7 @@ def _check_live_case(
                 "classification": item.classification,
             }
             for item in result.requirements
-            if _normalize(item.normalized_skill) not in expected_keys
+            if canonical_skill_key(item.normalized_skill) not in expected_canonical_keys
         ],
         "recommendations_unique_by_normalized_text": unique_recommendations,
         "development_skills_unique": development_skills_unique,
@@ -527,13 +626,20 @@ def _failed_live_case(case: dict[str, Any], exc: Exception) -> dict[str, Any]:
     requirements = [
         {
             "skill": item["skill"],
+            "canonical_skill": canonical_skill_key(item["skill"]),
+            "match_basis": "none",
+            "actual_skill": None,
             "expected_classification": item["classification"],
             "actual_classification": None,
             "classification_matches": None if ambiguous else False,
             "expected_evidence": item.get("evidence") is not None,
             "actual_evidence": None,
             "actual_explanation": None,
+            "evidence_source_document_matches_resume": False,
             "published_evidence_resolves_to_selected_resume": False,
+            "evidence_lexically_supports_requirement": (
+                item.get("evidence") is None
+            ),
         }
         for item in expected_requirements
     ]
@@ -557,7 +663,12 @@ def _failed_live_case(case: dict[str, Any], exc: Exception) -> dict[str, Any]:
         "actual_score": None,
         "score_matches": False,
         "requirements_unique": False,
+        "canonical_requirements_unique": False,
         "requirement_set_matches": False,
+        "semantic_requirement_set_matches": False,
+        "naming_differences": [],
+        "evidence_lexically_supported": 0,
+        "evidence_source_documents_matching_resume": 0,
         "unexpected_requirements": [],
         "unexpected_requirement_details": [],
         "recommendations_unique_by_normalized_text": False,
@@ -1019,6 +1130,43 @@ def _bedrock_report(
     )
     report["repeated_analysis_consistency"] = "NOT_INCLUDED_IN_INITIAL_PILOT"
     report["multiple_resume_isolation"] = "NOT_INCLUDED_IN_INITIAL_PILOT"
+    exact_matches = sum(
+        1
+        for item in case_results
+        for requirement in item.get("requirements", [])
+        if requirement.get("match_basis") == "exact"
+    )
+    taxonomy_matches = sum(
+        1
+        for item in case_results
+        for requirement in item.get("requirements", [])
+        if requirement.get("match_basis") == "taxonomy"
+    )
+    ambiguous_matches = sum(
+        1
+        for item in case_results
+        for requirement in item.get("requirements", [])
+        if requirement.get("match_basis") == "ambiguous"
+    )
+    report["requirement_name_agreement"] = {
+        "exact_matches": exact_matches,
+        "taxonomy_matches": taxonomy_matches,
+        "ambiguous_unmatched": ambiguous_matches,
+        "scored": sum(
+            len(item.get("requirements", [])) for item in case_results
+        ),
+        "naming_differences": [
+            difference
+            for item in case_results
+            for difference in item.get("naming_differences", [])
+        ],
+        "policy": (
+            "Tier 1 is exact normalized label equality. Tier 2 resolves a reviewed "
+            "taxonomy alias only when exactly one model requirement and one fixture "
+            "requirement share the canonical key; ambiguous aliases never match. "
+            "Classifications, scores, and evidence are never relaxed by this policy."
+        ),
+    }
     report["classification"] = {
         "correct": sum(item.get("classification_correct", 0) for item in case_results),
         "scored": sum(item.get("classification_scored", 0) for item in case_results),
@@ -1139,6 +1287,23 @@ def _bedrock_report(
         "expected_non_missing_evidence_items": evidence_expected,
         "accuracy": (
             evidence_resolved / evidence_expected if evidence_expected else None
+        ),
+        "source_documents_matching_selected_resume": sum(
+            item.get("evidence_source_documents_matching_resume", 0)
+            for item in case_results
+        ),
+        "quote_lexically_mentions_requirement": sum(
+            item.get("evidence_lexically_supported", 0) for item in case_results
+        ),
+        "lexical_support_accuracy": (
+            sum(item.get("evidence_lexically_supported", 0) for item in case_results)
+            / evidence_expected
+            if evidence_expected
+            else None
+        ),
+        "lexical_support_scope": (
+            "Deterministic token/synonym containment check only; it cannot prove "
+            "that a quote semantically entails the classification."
         ),
         "semantic_relevance": "NOT MEASURED: independent human review required.",
     }

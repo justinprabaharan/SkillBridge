@@ -1,0 +1,80 @@
+INFO:     Started server process [14352]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:62390 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62391 - "GET /api/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "OPTIONS /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "OPTIONS /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "OPTIONS /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "OPTIONS /api/analysis/47f7c89d-59b3-402e-ae3d-00e4d57f47a2?resume_id=a142788b-cc05-4bd2-a323-591e51dd2ab3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "POST /api/analysis/47f7c89d-59b3-402e-ae3d-00e4d57f47a2?resume_id=a142788b-cc05-4bd2-a323-591e51dd2ab3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61807 - "OPTIONS /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51086 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51086 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56172 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56172 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56172 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56172 - "OPTIONS /api/analysis/830a24c1-35b4-4778-aa0e-cb7ee59974c2?resume_id=9d51aac6-fccf-4b28-8fc2-04607d62b8ec HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56172 - "POST /api/analysis/830a24c1-35b4-4778-aa0e-cb7ee59974c2?resume_id=9d51aac6-fccf-4b28-8fc2-04607d62b8ec HTTP/1.1" 200 OK
+Chat generation rejected: request_id=4fd26bdc-fe9f-4d52-84a3-71cfa9e224cc model_id=amazon.nova-lite-v1:0 outcome=ungrounded_claim input_tokens=4822 output_tokens=216 latency_ms=4919
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:56172 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+INFO:     127.0.0.1:63207 - "OPTIONS /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "OPTIONS /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "OPTIONS /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "OPTIONS /api/analysis/86533b00-9592-41c3-978f-d8ea784f18d9?resume_id=f2ee1c1b-47ad-407d-8f8c-bbda08b49fe1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "POST /api/analysis/86533b00-9592-41c3-978f-d8ea784f18d9?resume_id=f2ee1c1b-47ad-407d-8f8c-bbda08b49fe1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63207 - "OPTIONS /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60859 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60859 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59884 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59884 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59884 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59884 - "OPTIONS /api/analysis/1f244069-5d1e-475a-8826-e499cf796f42?resume_id=4625213e-6359-46c9-b0d1-30a2033af85b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59884 - "POST /api/analysis/1f244069-5d1e-475a-8826-e499cf796f42?resume_id=4625213e-6359-46c9-b0d1-30a2033af85b HTTP/1.1" 200 OK
+Chat generation rejected: request_id=98736ec0-3664-4a00-8881-a78427461dac model_id=amazon.nova-lite-v1:0 outcome=invalid_citations input_tokens=4767 output_tokens=168 latency_ms=3075
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:59884 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+Chat generation rejected: request_id=fe0bc6c9-ec39-46ab-8b46-df2bc5def903 model_id=amazon.nova-lite-v1:0 outcome=invalid_citations input_tokens=4767 output_tokens=168 latency_ms=2831
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:59884 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+INFO:     127.0.0.1:64074 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64074 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64074 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64074 - "OPTIONS /api/analysis/1e48a8c7-e496-41ff-b861-68f5a87ce0f2?resume_id=b3565f0a-84d9-45c7-be46-2a8dd466ed1d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64074 - "POST /api/analysis/1e48a8c7-e496-41ff-b861-68f5a87ce0f2?resume_id=b3565f0a-84d9-45c7-be46-2a8dd466ed1d HTTP/1.1" 200 OK
+Chat generation rejected: request_id=6f04368d-2d84-4ddc-9626-91148a4e091f model_id=amazon.nova-lite-v1:0 outcome=invalid_citations input_tokens=4723 output_tokens=106 latency_ms=3078
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:64074 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+Chat generation rejected: request_id=31a7e6ed-dec5-418b-8e74-4f6a7bc7d6c8 model_id=amazon.nova-lite-v1:0 outcome=invalid_citations input_tokens=4723 output_tokens=171 latency_ms=3105
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:64074 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+Chat generation rejected: request_id=2c505310-2557-43ec-b319-0dcfc6dabd26 model_id=amazon.nova-lite-v1:0 outcome=invalid_citations input_tokens=4723 output_tokens=171 latency_ms=3278
+Chat provider returned invalid structured output.
+INFO:     127.0.0.1:64074 - "POST /api/chat HTTP/1.1" 502 Bad Gateway
+INFO:     127.0.0.1:53785 - "OPTIONS /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53785 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53785 - "OPTIONS /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53785 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53785 - "OPTIONS /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53785 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58036 - "OPTIONS /api/analysis/7f24a05a-5643-482f-b287-7ee2b30a65e8?resume_id=f6b9907b-753c-4b8b-b5d2-d00669b28458 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58036 - "POST /api/analysis/7f24a05a-5643-482f-b287-7ee2b30a65e8?resume_id=f6b9907b-753c-4b8b-b5d2-d00669b28458 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52623 - "OPTIONS /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52623 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57913 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61768 - "GET /api/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61768 - "POST /api/documents/resume HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61768 - "POST /api/documents/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50424 - "OPTIONS /api/analysis/b54b341a-bf65-4037-91af-79d177d1f417?resume_id=0cb320b5-dcbf-453c-a8f0-d9ea649d6bd9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50424 - "POST /api/analysis/b54b341a-bf65-4037-91af-79d177d1f417?resume_id=0cb320b5-dcbf-453c-a8f0-d9ea649d6bd9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65483 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52539 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52693 - "GET /api/health HTTP/1.1" 200 OK

@@ -1,0 +1,114 @@
+{
+  "questions": {
+    "alignment": {
+      "question": "How does the candidate's AWS experience align with this job?",
+      "status": 200,
+      "detail": null,
+      "validation_error": null,
+      "evidence_ids": [
+        "e8c0a825-6268-415b-a369-89cbca0d83c0-1",
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "analysis_chunk_ids": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2",
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "model_cited_ids": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2",
+        "e8c0a825-6268-415b-a369-89cbca0d83c0-1"
+      ],
+      "model_cited_ids_outside_evidence": [],
+      "model_cited_ids_inside_evidence": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2",
+        "e8c0a825-6268-415b-a369-89cbca0d83c0-1"
+      ],
+      "model_json": {
+        "insufficient_evidence": false,
+        "claims": [
+          {
+            "text": "The candidate has AWS cloud experience.",
+            "source": "resume",
+            "anchor": "Deployed services on Amazon Web Services using EC2 and S3.",
+            "source_chunk_ids": [
+              "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+            ]
+          },
+          {
+            "text": "AWS cloud experience is required for the job.",
+            "source": "job",
+            "anchor": "AWS cloud experience.",
+            "source_chunk_ids": [
+              "e8c0a825-6268-415b-a369-89cbca0d83c0-1"
+            ]
+          }
+        ]
+      },
+      "raw_output": "{\"insufficient_evidence\": false, \"claims\": [{\"text\": \"The candidate has AWS cloud experience.\", \"source\": \"resume\", \"anchor\": \"Deployed services on Amazon Web Services using EC2 and S3.\", \"source_chunk_ids\": [\"666fa1fe-0afe-4bce-866d-4af8d194003f-2\"]}, {\"text\": \"AWS cloud experience is required for the job.\", \"source\": \"job\", \"anchor\": \"AWS cloud experience.\", \"source_chunk_ids\": [\"e8c0a825-6268-415b-a369-89cbca0d83c0-1\"]}]}",
+      "answer": "The candidate has AWS cloud experience.\nAWS cloud experience is required for the job."
+    },
+    "attribution": {
+      "question": "Which resume passage mentions AWS services?",
+      "status": 200,
+      "detail": null,
+      "validation_error": null,
+      "evidence_ids": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "analysis_chunk_ids": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2",
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "model_cited_ids": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "model_cited_ids_outside_evidence": [],
+      "model_cited_ids_inside_evidence": [
+        "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+      ],
+      "model_json": {
+        "insufficient_evidence": false,
+        "claims": [
+          {
+            "text": "Deployed services on Amazon Web Services using EC2 and S3.",
+            "source": "resume",
+            "anchor": "Deployed services on Amazon Web Services using EC2 and S3.",
+            "source_chunk_ids": [
+              "666fa1fe-0afe-4bce-866d-4af8d194003f-2"
+            ]
+          }
+        ]
+      },
+      "raw_output": "{\"insufficient_evidence\": false, \"claims\": [{\"text\": \"Deployed services on Amazon Web Services using EC2 and S3.\", \"source\": \"resume\", \"anchor\": \"Deployed services on Amazon Web Services using EC2 and S3.\", \"source_chunk_ids\": [\"666fa1fe-0afe-4bce-866d-4af8d194003f-2\"]}]}",
+      "answer": "Deployed services on Amazon Web Services using EC2 and S3."
+    }
+  },
+  "ledger": [
+    {
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 2126,
+      "output_tokens": 584,
+      "latency_ms": 3050
+    },
+    {
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 2694,
+      "output_tokens": 164,
+      "latency_ms": 2046
+    },
+    {
+      "kind": "generation",
+      "model": "amazon.nova-lite-v1:0",
+      "outcome": "success",
+      "input_tokens": 2409,
+      "output_tokens": 98,
+      "latency_ms": 1935
+    }
+  ],
+  "analysis_status": 200,
+  "requests": 3,
+  "request_ceiling": 26
+}

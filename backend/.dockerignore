@@ -1,9 +1,30 @@
+# Build context hygiene: never send local environments, secrets, tests, or
+# caches to the Docker daemon.
+.git
+.github
+.venv
+venv
+env
 __pycache__
 *.pyc
+*.pyo
 .pytest_cache
 .ruff_cache
 .mypy_cache
+.coverage
+htmlcov
 tests
-.env
+docs
 data
-scripts/run_rag_pilot.py
+uploads
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+*.token
+credentials
+.aws
+.ssh
