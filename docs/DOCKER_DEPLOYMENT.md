@@ -21,7 +21,7 @@ rather than replaced:
 
 | Existing asset | Audit finding | Action |
 | --- | --- | --- |
-| `backend/Dockerfile` | Non-root, health check, one-shot migration separation; installed dependencies directly onto the runtime layer | Reworked as a two-stage virtualenv build; pinned Debian bookworm; explicit UID/GID; `STOPSIGNAL`; no tests/caches copied |
+| `backend/Dockerfile` | Non-root, health check, one-shot migration separation; installed dependencies directly onto the runtime layer | Reworked as a two-stage virtualenv build; pinned Debian bookworm; explicit UID/GID; `STOPSIGNAL`; readiness health check `/api/ready`; runtime-only `requirements.txt`; no tests/caches copied |
 | `backend/.dockerignore` | Ignored tests and `.env`, but not `.git`, caches, keys, `data/`, docs | Expanded |
 | `frontend/Dockerfile` | Multi-stage build; served from `nginx:1.27-alpine` as root master on port 80; no non-root image | Switched to `nginxinc/nginx-unprivileged` on 8080; explicit UID 101; build args retained |
 | `frontend/nginx.conf` | SPA fallback, CSP and cache policy already correct; listened on 80 | Listens on 8080 to match the unprivileged image |
@@ -48,7 +48,7 @@ Caddy edge (proxy)
   ├── /api/*  ──► backend:8000  (FastAPI, Uvicorn, UID 10001)
   └── /*      ──► frontend:8080 (Nginx unprivileged, UID 101)
 
-backend ──► db:5432    (pgvector/pgvector:pg16)
+backend ──► db:5432    (pgvector/pgvector:pg17)
 backend ──► redis:6379 (redis:7-alpine, password + AOF)
 migrate ──► db         (one-shot `alembic upgrade head`, exit 0)
 ```
@@ -226,14 +226,20 @@ model permission and are only used when hybrid retrieval is enabled.
 | 22 | Image secret/file scan | **PASS**; no `.env`, credentials, or PEM files in `/srv`, `/opt`, or the frontend HTML root |
 | 23 | Compose log scan | **PASS**; 0 matches for DB password, Redis password, AWS key patterns, or bearer tokens |
 | 24 | Backend offline tests | **742 passed, 66 skipped** |
-| 25 | Backend with real PostgreSQL/pgvector + Redis | **808 passed, 0 failed** |
-| 26 | Frontend tests / production build | **28/28 passed** / build succeeded |
+| 25 | Backend with real PostgreSQL/pgvector + Redis | **808 passed, 0 skipped** |
+| 26 | Frontend lint / typecheck / tests / production build | **Passed** / **Passed** / **36/36 passed** / build succeeded |
 | 27 | Ruff / Mypy | **All checks passed** / **Success, 25 files** |
-| 28 | Image size | backend **642 MB**, frontend **74.1 MB** |
+| 28 | Image size | backend **534 MB**, frontend **74.1 MB** |
+| 29 | Dockerfile health check uses `/api/ready` | **PASS**; built image returns 200 readiness |
+| 30 | Manual local Compose stack on isolated project name | **PASS**; all five services healthy, migrate exit 0, proxy root and deep link 200, no host ports on db/redis |
 
-Logs: `docs/evidence/docker/` contains the build logs, Compose startup output,
-container status, and sanitized aggregate logs. The resolved Compose configs were
-intentionally not stored because they contain local passwords.
+Logs: `docs/evidence/docker/` contains historical build logs, Compose startup
+output, container status, and sanitized aggregate logs from the earlier pass.
+The 2026-12-15 quality pass re-ran the builds, runtime smoke checks, and an
+isolated local stack; the current results are rows 24–30 above. The backend image
+uses `requirements.txt` only; `ruff`, `mypy`, and `pytest` are absent. The
+resolved Compose configs were intentionally not stored because they contain local
+passwords.
 
 ### Reproduce the verification
 
@@ -435,17 +441,21 @@ Use the AWS Pricing Calculator and a budget alarm before provisioning.
 4. **Caddy runs as root** in the edge image to bind 80/443. Backend and frontend
    are non-root. A future ALB-based deployment terminates TLS outside the
    container.
-5. **Backend image is 642 MB** because it includes runtime libraries plus the
-   pinned test/lint tools from `requirements.txt`. Splitting a production
-   requirements file is a possible follow-up; it was not done here to avoid
-   changing dependency management.
+5. **Backend image is 534 MB** after splitting runtime requirements
+   (`requirements.txt`) from development tools (`requirements-dev.txt`). Most of
+   the remaining size is runtime libraries such as PyMuPDF and the AWS SDK. A
+   slimmer base or multi-stage trimming is possible but not implemented.
 6. **No load, soak, concurrency, backup-restore, or failover test.** No RDS
    proxy, autoscaling policy, or multi-AZ verification.
-7. **Migration execution is documented, not automated in CI/CD.** A release
-   pipeline must run the one-off task exactly once and gate on its exit status.
+7. **Release migration execution is documented, not automated in CI/CD.** CI
+   runs `alembic upgrade head` against PostgreSQL 17 and verifies migrations, but
+   a release pipeline must still run the one-off `migrate` task exactly once and
+   gate on its exit status.
 8. **Secrets injection is designed, not verified** against Secrets Manager or
    Parameter Store.
-9. **No vulnerability scan or SBOM** was produced in this pass.
+9. **No container image CVE scan or SBOM** is configured. CI runs `pip-audit`,
+   `npm audit`, and a gitleaks secret scan; base-image scanning with a maintained
+   exception policy remains follow-up.
 10. **Frontend build-time configuration** means changing the API origin or OIDC
     values requires rebuilding and redeploying the SPA.
 

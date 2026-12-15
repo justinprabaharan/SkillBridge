@@ -265,6 +265,7 @@ function safeReturnTo(value: string | null): string | null {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
   // Reject control characters and backslashes, which some URL parsers treat as
   // path separators and could turn into a protocol-relative redirect.
+  // eslint-disable-next-line no-control-regex -- the control-character check is the security control
   if (value.includes("\\") || /[\u0000-\u001f\u007f]/.test(value)) return null;
   try {
     const parsed = new URL(value, window.location.origin);

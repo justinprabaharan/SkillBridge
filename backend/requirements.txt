@@ -1,8 +1,10 @@
-fastapi==0.115.6
+# Runtime dependencies only. Development and test tooling lives in
+# requirements-dev.txt so the production image does not ship linters or tests.
+fastapi==0.168.1
 boto3==1.44.16
 awscrt==0.38.2
 pydantic-settings==2.7.1
-python-multipart==0.0.20
+python-multipart==0.0.34
 PyMuPDF==1.25.1
 python-docx==1.1.2
 uvicorn[standard]==0.34.0
@@ -10,9 +12,6 @@ SQLAlchemy==2.0.38
 alembic==1.14.1
 psycopg[binary]==3.2.4
 pgvector==0.3.6
-PyJWT[crypto]==2.10.1
+PyJWT[crypto]==2.15.1
 redis==5.2.1
-ruff==0.9.7
-mypy==1.15.0
-pytest==8.3.4
 httpx==0.28.1

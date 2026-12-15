@@ -22,10 +22,10 @@ Everything below distinguishes what was verified, what is implemented but unveri
 | Structured requirements, evidence references, deterministic weighted scoring | **Verified locally** with canned provider output; live classification quality **not measured** |
 | Grounded chat with citations, source-scope checks, abstention | **Verified locally**; one bounded live run on synthetic text |
 | BM25 lexical retrieval scoped to selected documents | **Verified locally** |
-| Hybrid BM25 + pgvector retrieval (Titan Text Embeddings V2) | **Offline-tested** with hand-assigned vectors; live Titan path exercised in the recorded 2026-12-10 pilot; PostgreSQL integration tests not run in this pass |
-| PostgreSQL document, analysis and revision persistence | **Implemented and unit-tested locally**; opt-in PostgreSQL integration tests were **not run in this pass** |
+| Hybrid BM25 + pgvector retrieval (Titan Text Embeddings V2) | **Verified locally** with deterministic hand-assigned vectors and real PostgreSQL 17/pgvector integration tests (2026-12-15); live Titan path exercised in the recorded 2026-12-10 pilot |
+| PostgreSQL document, analysis and revision persistence | **Verified locally** against PostgreSQL 17/pgvector, including migrations and integration tests (2026-12-15) |
 | OIDC/JWT authentication and owner-scoped data | **Unit-tested locally** against a mock JWKS; no hosted identity provider was exercised |
-| Distributed Redis rate limiting | **Unit-tested locally** with fakes/test doubles; not run against a real Redis instance in this pass |
+| Distributed Redis rate limiting | **Verified locally** with unit tests and a real Redis 7 instance (2026-12-15) |
 | React/Vite frontend workflow, accessibility, delete confirmation, error states | **Verified in a recorded headless-browser run** (mock mode) |
 | Docker Compose local stack | **Verified locally with Docker on 2026-12-15** (build, health, connectivity, persistence, migrations); AWS deployment remains unverified |
 | MCP, multi-agent orchestration, autonomous tool use, salary/market data | **Not implemented** (and not claimed) |
@@ -45,7 +45,7 @@ From the repository root in PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r backend\requirements.txt
+pip install -r backend\requirements-dev.txt
 cd backend
 $env:LLM_PROVIDER = "mock"
 $env:ENVIRONMENT = "development"
@@ -287,7 +287,7 @@ No hosted identity provider, real-user tenant, penetration test, or compliance c
 ### Prerequisites
 
 - Python 3.13 (the repository was verified with 3.13.3)
-- Node.js 22 and npm 10 (verified with v22.12.0 / 10.9.0)
+- Node.js 22.13 or newer within the Node 22 major version, and npm 10 (verified for the CI/Docker image with Node 22.13; local verification here used v22.12.0 / 10.9.0, which is below the minimum for the current ESLint 10 toolchain)
 - No AWS account for mock mode; no PostgreSQL or Redis for the default configuration
 
 ### Backend
@@ -295,7 +295,7 @@ No hosted identity provider, real-user tenant, penetration test, or compliance c
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r backend\requirements.txt
+pip install -r backend\requirements-dev.txt
 cd backend
 $env:LLM_PROVIDER = "mock"
 $env:ENVIRONMENT = "development"
@@ -308,7 +308,7 @@ On macOS/Linux:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 cd backend
 export LLM_PROVIDER=mock ENVIRONMENT=development CORS_ORIGINS=http://127.0.0.1:5173
 python -m app.dev_server --reload
@@ -424,26 +424,36 @@ python -m scripts.evaluate_chat
 
 ```powershell
 cd frontend
+npm.cmd run lint
+npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
 ```
 
-### Current offline results
+Runtime requirements are in `backend/requirements.txt`; development and test tools
+(`ruff`, `mypy`, `pytest`) are in `backend/requirements-dev.txt`, so the
+production image does not include them. Install the dev file for local work.
 
-Recorded during this documentation/engineering pass on the working tree:
+### Current results
+
+Recorded during this engineering pass on the working tree (2026-12-15):
 
 | Check | Result |
 | --- | --- |
-| Backend `pytest -q` | **742 passed, 66 skipped** |
+| Backend `pytest -q` (offline) | **742 passed, 66 skipped** |
+| Backend `pytest -q -rs` with PostgreSQL 17/pgvector and Redis | **808 passed, 0 skipped** |
 | Backend `ruff check .` | **All checks passed** |
 | Backend `mypy app` | **Success: no issues found in 25 source files** |
-| Frontend `npm test` | **28 passed, 0 failed** |
+| Frontend `npm run lint` | **Passed** (ESLint) |
+| Frontend `npm run typecheck` | **Passed** |
+| Frontend `npm test` | **36 passed, 0 failed** |
 | Frontend `npm run build` | Type-check and Vite build succeeded |
-| `evaluate_benchmark` | **18/18** deterministic score-arithmetic cases |
+| `evaluate_benchmark` | **18** deterministic score-arithmetic cases, status PASS |
 | `evaluate_retrieval` | 12 synthetic cases; 7 scored; offline hand-assigned vectors |
 | `evaluate_chat` | **5/5** structured-chat contract cases |
+| `pip-audit` / `npm audit` | **No known vulnerabilities** / **0 vulnerabilities** |
 
-The 66 skipped backend tests are opt-in integration tests that require a disposable PostgreSQL/pgvector or Redis service and explicit opt-in configuration. They are intentionally excluded from offline CI. No live Bedrock, AWS, PostgreSQL, or Redis test is part of the offline gate.
+The 66 skipped offline tests are opt-in integration tests that require a disposable PostgreSQL/pgvector or Redis service and explicit opt-in configuration. CI now runs them with real service containers and fails if any test is skipped. No live Bedrock, AWS, or hosted OIDC test is part of CI.
 
 A real local backend process was also started with the documented mock command on 2026-12-14: `/api/health` and `/api/ready` returned `200`, all three `demo-data` files uploaded (7, 6, and 3 chunks), both analyses returned `mode = "mock"` with `alignment_score = null`, chat returned retrieved evidence with no citations, and delete returned `204`.
 
@@ -451,7 +461,7 @@ The evaluation scripts test application behavior against fixed inputs or hand-as
 
 ### CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It installs pinned dependencies, runs Ruff, mypy, the offline backend suite, and the three offline evaluation scripts, then installs frontend dependencies from `package-lock.json`, runs the frontend tests, and builds the production bundle. It requires no AWS credentials and calls no Bedrock endpoint. Caching is enabled for pip and npm.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pull requests and pushes to `main` with `contents: read` permissions. It has five jobs: offline backend checks and evaluation scripts; PostgreSQL 17/pgvector and Redis integration tests with migrations and a zero-skip guard; frontend lint, type check, tests and production build; Docker Compose validation, image builds, non-root checks and container smoke tests; and dependency audits plus a gitleaks secret scan. It requires no AWS credentials, calls no Bedrock endpoint, publishes no images and uses no paid GitHub features. See [docs/CI_CD.md](docs/CI_CD.md).
 
 ---
 
@@ -628,7 +638,7 @@ This retrospective is based on the repository's recorded engineering history; th
 - Lexical retrieval misses synonyms; the vector gate can admit topically similar but non-supporting passages and can miss paraphrases above the ceiling.
 - Citation membership validation does not prove semantic entailment.
 - PDF layout and DOCX table reconstruction are best-effort; OCR is not supported.
-- Memory mode loses documents and analyses on restart. PostgreSQL mode is implemented but its integration tests were not run in this pass.
+- Memory mode loses documents and analyses on restart. PostgreSQL mode was verified locally against PostgreSQL 17/pgvector in the integration suite on 2026-12-15 (808 passed, 0 skipped).
 - No ANN index, embedding backfill, batch embedding, or asynchronous analysis.
 - No hosted OIDC tenant, real-user test, penetration test, or compliance certification.
 - No production deployment, load test, or cost/quotas verification in this pass.
@@ -702,7 +712,7 @@ Supporting artifacts: [journey-run.log](docs/evidence/m4a4/journey-run.log) (29/
 - [docs/evidence/vector-threshold-calibration.json](docs/evidence/vector-threshold-calibration.json) — 20 live Titan requests over a fixed synthetic corpus.
 - [docs/evidence/calibration-run.log](docs/evidence/calibration-run.log) — calibration output.
 
-No genuine AI-mode screenshot exists in the repository. The exact safe capture steps are in [Reviewer demo](#10-no-genuine-ai-mode-screenshot-is-included).
+The screenshots in this section are mock-mode evidence. Recorded live-mode evidence dated 2026-12-14 is under [docs/evidence/live-demo](docs/evidence/live-demo/README.md); it was not re-run or re-captured in this pass. The exact safe capture steps remain in [Reviewer demo](#10-no-genuine-ai-mode-screenshot-is-included).
 
 ---
 
@@ -714,9 +724,13 @@ No genuine AI-mode screenshot exists in the repository. The exact safe capture s
 - [docs/ai-usage-log.md](docs/ai-usage-log.md) — evidence-based AI usage log and items for developer confirmation.
 - [docs/m4a-verified-synthetic-demo-path.md](docs/m4a-verified-synthetic-demo-path.md) — historical M4a specification, baseline evidence, and status update.
 - [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md) — local Docker runbook, verification results, Bedrock credential options, and AWS ECS/RDS/ElastiCache/S3/CloudFront preparation.
+- [docs/QUALITY_BASELINE.md](docs/QUALITY_BASELINE.md) — pre-change baseline commands and results.
+- [docs/ENGINEERING_QUALITY_REVIEW.md](docs/ENGINEERING_QUALITY_REVIEW.md) — findings, fixes, and remaining limitations.
+- [docs/CI_CD.md](docs/CI_CD.md) — workflow jobs, permissions, local reproduction, and scanner limitations.
+- [docs/INTERVIEW_TECHNICAL_WALKTHROUGH.md](docs/INTERVIEW_TECHNICAL_WALKTHROUGH.md) — code-derived architecture and interview talking points.
 - [deploy/aws/README.md](deploy/aws/README.md) — existing EC2/CloudFront demo deployment assets and operational notes.
-- [backend/tests](backend/tests) — offline test suites and fixtures.
-- [frontend/test](frontend/test) — frontend configuration and auth tests.
+- [backend/tests](backend/tests) — offline and integration test suites and fixtures.
+- [frontend/test](frontend/test) — frontend configuration, auth, and API client tests.
 
 ---
 
@@ -732,7 +746,7 @@ No genuine AI-mode screenshot exists in the repository. The exact safe capture s
 | Abstention | Insufficient-evidence flags and no-generation abstention path |
 | Authentication and data isolation | OIDC/JWT verification, owner-scoped routes and SQL |
 | Security controls | Upload limits, rate limits, CORS, headers, production fail-closed config |
-| Tests and evaluation | 742 offline backend tests, 808 with integration services, 28 frontend tests, deterministic evaluation scripts |
+| Tests and evaluation | 742 offline backend tests, 808 with integration services, 36 frontend tests, deterministic evaluation scripts |
 | Documentation and screenshots | This README, linked evidence gallery, historical live-pilot ledger |
 | AI-assisted development disclosure | [How AI coding tools were used](#how-ai-coding-tools-were-used) and [docs/ai-usage-log.md](docs/ai-usage-log.md) |
 | Retrospective | [What I would do differently](#what-i-would-do-differently) |

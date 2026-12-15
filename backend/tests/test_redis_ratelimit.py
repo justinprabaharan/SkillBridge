@@ -26,6 +26,11 @@ def redis_client() -> Iterator[Redis]:
     try:
         client.ping()
     except RedisError:
+        if os.environ.get("REDIS_INTEGRATION_TEST_REQUIRED", "").lower() == "true":
+            pytest.fail(
+                "Redis integration tests are required but Redis is unreachable.",
+                pytrace=False,
+            )
         pytest.skip("Redis integration tests were not requested.")
     try:
         yield client
