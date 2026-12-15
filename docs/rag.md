@@ -13,7 +13,7 @@ Chat retrieves evidence from the two selected documents and sends it to the LLM 
 | Hybrid fusion (RRF) and vector-only relevance gate | Implemented, offline and PostgreSQL integration tested |
 | Structured chat output and source-ID validation | Implemented, offline tested |
 | Indexing status and owner-scoped retry API | Implemented, offline tested |
-| Live Titan embeddings and live grounded chat | Live verified on 2026-12-10 after the D-1/D-2 fixes (bounded synthetic pilot); historical result, not re-run in this documentation pass |
+| Live Titan embeddings and live grounded chat | Historical bounded synthetic pilots recorded 2026-12-10 (D-1/D-2 fixes) and 2026-12-14 (browser and reliability verification); not re-run in this documentation pass. See `docs/evidence/live-demo/README.md` and `docs/LIVE_RELIABILITY_REMEDIATION.md` |
 | ANN index (HNSW/IVFFlat) | Deferred |
 | Embedding backfill and re-embedding after a model change | Deferred |
 | Calibrated vector-only relevance threshold | Calibrated to 0.75 from live Titan distances; recorded in `docs/evidence/vector-threshold-calibration.json` |
@@ -84,7 +84,7 @@ The question is capped at 2,000 characters, and retrieval sends at most three ex
 
 ## Structured analysis output
 
-Earlier live runs returned HTTP 502 for analysis. The recorded diagnosis was Markdown-fenced JSON, a 1,024-token output cap and evidence quotes that did not match the resume exactly. The code now extracts a single JSON object from a fence, defaults to 4,096 output tokens and temperature 0, and addresses evidence by chunk id and chunk-local offsets. Schema validation, `extra="forbid"` and evidence checks are unchanged. Tests cover valid, fenced, malformed, truncated, empty, missing-field and unexpected-field output, and provider errors. The bounded live run on 2026-12-10 passed structured analysis after these fixes; they were not re-run during this documentation pass.
+Earlier live runs returned HTTP 502 for analysis. The recorded diagnosis was Markdown-fenced JSON, a 1,024-token output cap and evidence quotes that did not match the resume exactly. The code now extracts a single JSON object from a fence, defaults to 4,096 output tokens and temperature 0, and addresses evidence by chunk id and chunk-local offsets. Schema validation, `extra="forbid"` and evidence checks are unchanged. Tests cover valid, fenced, malformed, truncated, empty, missing-field and unexpected-field output, and provider errors. The bounded live run on 2026-12-10 passed structured analysis after these fixes; the 2026-12-14 reliability pass added a bounded one-shot repair for repairable chat and analysis JSON-syntax failures and recorded post-fix live verification. These are historical results and were not re-run during this documentation pass; see [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md).
 
 ## Commands
 

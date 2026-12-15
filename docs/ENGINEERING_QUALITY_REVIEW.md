@@ -116,3 +116,22 @@ needed, and no security or grounding rule was relaxed.
 | P3 | No metrics/tracing, load testing, backup/restore automation, ANN index, async embedding/analysis | Architectural/product follow-ups already documented in `README.md` and `docs/PRODUCTION_READINESS.md`. |
 
 No blocked item prevented delivery of the required quality milestone.
+
+## Follow-up presentation and UI cleanup (2026-12-15)
+
+A final presentation pass on top of this review preserved the architecture,
+grounding rules, security checks, and existing tests:
+
+- Replaced the mock-only header notice in `frontend/src/main.tsx` with a
+  mode-neutral result-mode explanation and corrected the empty-state copy so it
+  does not claim all storage is memory-only.
+- Wired the existing owner-scoped `POST /api/documents/{id}/indexing/retry`
+  endpoint into the UI with a `retryIndexing` API client, response validation,
+  409 handling, and a retry button when indexing status is `retryable`; added
+  three frontend API tests, bringing the frontend suite to **39 passed**.
+- Removed a stray `[TEMPLATE]` line from the root `.env.example` and rewrote
+  `README.md` and the interview/deployment/readiness documentation for accurate
+  product framing, current counts, historical dates, and valid links.
+
+Backend offline counts remained **742 passed, 66 skipped**; the frontend lint,
+typecheck, tests, production build, and Compose configuration checks passed.

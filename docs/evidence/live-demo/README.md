@@ -27,7 +27,7 @@ an illustration, or a re-creation.
 
 | File | Scenario | What it shows |
 | --- | --- | --- |
-| `screenshots/01-landing-dashboard.png` | Landing/dashboard before any upload, live backend | Real app shell, empty document state, upload controls. The static demo notice still mentions the mock provider; it is hard-coded UI copy. The per-result mode label (`YOUR RESULTS` vs `LOCAL MOCK PREVIEW`) is the authoritative mode indicator. |
+| `screenshots/01-landing-dashboard.png` | Landing/dashboard before any upload, live backend | Real app shell, empty document state, upload controls. The static demo notice still mentions the mock provider because it was hard-coded UI copy at capture time (corrected to mode-neutral copy in the follow-up UI cleanup). The per-result mode label (`YOUR RESULTS` vs `LOCAL MOCK PREVIEW`) is the authoritative mode indicator. |
 | `screenshots/02-document-upload.png` | Synthetic resume + job uploaded | `sample-resume.txt` indexed 7/7 chunks and `sample-job.txt` indexed 6/6 chunks, each produced by live Titan V2 embedding calls; both documents selectable. |
 | `screenshots/03-live-analysis-evidence.png` | Live structured career analysis of the selected job | `YOUR RESULTS` (AI mode), 62.5% Python-computed alignment, evidence quotes with source file/section/chunk IDs, assessment explanations, resume improvements and skills-to-develop. Nova Lite generated the structured analysis in 11.8 s. |
 | `screenshots/04-live-rag-chat-citations.png` | Live grounded RAG follow-up: “Which resume passage mentions AWS services?” | Hybrid retrieval summary (2 keyword + 13 vector candidates, 0 unindexed), 1 cited excerpt of 2 retrieved, the `Cited` badge, and the full retrieved resume excerpt including the AWS/Amazon Bedrock skills line. |
@@ -113,9 +113,11 @@ node docs/evidence/live-demo/cdp-live-demo.mjs
 ## Caveats
 
 - This is a loopback development-identity session, not hosted authentication.
-- The static notice text mentions the mock provider; the result mode label
-  (`YOUR RESULTS`) and the API response (`mode: "ai"`, verified through the UI
-  text assertions) are the evidence that live inference ran.
+- The static notice text mentions the mock provider because of the UI copy at
+  capture time; the result mode label (`YOUR RESULTS`) and the API response
+  (`mode: "ai"`, verified through the UI text assertions) are the evidence that
+  live inference ran. The header notice was made mode-neutral in the follow-up
+  UI cleanup, but these historical screenshots were not re-captured.
 - Provider output is not deterministic and not generally accurate. The run
   demonstrates real integration, grounding behavior, citations, and abstention
   on one small synthetic corpus.

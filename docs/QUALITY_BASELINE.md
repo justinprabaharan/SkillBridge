@@ -57,7 +57,9 @@ configuration check. Three existing defects were exposed by later inspection and
 execution:
 
 1. **Known dependency advisories:** the pinned backend packages had 50 known
-   advisories. This was present at baseline and is not a regression.
+   advisories. This was present at baseline and is not a regression; the later
+   quality pass upgraded the affected pins and `pip-audit` reported no known
+   vulnerabilities (see `docs/ENGINEERING_QUALITY_REVIEW.md`).
 2. **Readiness health check mismatch:** `backend/Dockerfile` used `/api/health`
    (liveness only) while Compose used `/api/ready`.
 3. **PostgreSQL version mismatch:** the PostgreSQL integration test requires

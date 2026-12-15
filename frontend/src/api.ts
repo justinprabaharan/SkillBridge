@@ -207,6 +207,9 @@ async function request(path: string, init: RequestInit, operation: Operation): P
       throw new Error("Your session is missing or expired. Sign in again.");
     }
     if (response.status === 403) throw new Error("The backend rejected this request. Sign in again, or use a direct loopback connection when running the local development demo.");
+    if (operation === "indexing" && response.status === 409) {
+      throw new Error("Indexing is already in progress or vector indexing is not enabled. Refresh the document status and try again.");
+    }
     if (operation === "upload") {
       if (response.status === 415) throw new Error("Unsupported file. Choose a PDF, DOCX, or TXT file.");
       if (response.status === 413) throw new Error("This file exceeds the backend's configured size limit. Choose a smaller file.");
@@ -274,16 +277,29 @@ export async function listDocuments(): Promise<DocumentReference[]> {
   }));
 }
 
+function parseIndexingStatus(value: unknown): IndexingStatus {
+  if (!isIndexingStatus(value)) {
+    throw new Error("The backend returned an unexpected indexing status.");
+  }
+  return value;
+}
+
 export async function getIndexingStatus(id: string): Promise<IndexingStatus> {
   const result = await request(
     `/api/documents/${encodeURIComponent(id)}/indexing`,
     { method: "GET" },
     "indexing",
   );
-  if (!isIndexingStatus(result)) {
-    throw new Error("The backend returned an unexpected indexing status.");
-  }
-  return result;
+  return parseIndexingStatus(result);
+}
+
+export async function retryIndexing(id: string): Promise<IndexingStatus> {
+  const result = await request(
+    `/api/documents/${encodeURIComponent(id)}/indexing/retry`,
+    { method: "POST" },
+    "indexing",
+  );
+  return parseIndexingStatus(result);
 }
 
 export async function deleteDocument(id: string): Promise<void> {

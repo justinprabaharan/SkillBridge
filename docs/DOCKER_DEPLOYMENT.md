@@ -227,7 +227,7 @@ model permission and are only used when hybrid retrieval is enabled.
 | 23 | Compose log scan | **PASS**; 0 matches for DB password, Redis password, AWS key patterns, or bearer tokens |
 | 24 | Backend offline tests | **742 passed, 66 skipped** |
 | 25 | Backend with real PostgreSQL/pgvector + Redis | **808 passed, 0 skipped** |
-| 26 | Frontend lint / typecheck / tests / production build | **Passed** / **Passed** / **36/36 passed** / build succeeded |
+| 26 | Frontend lint / typecheck / tests / production build | **Passed** / **Passed** / **36/36 passed** at verification time (39 after follow-up UI tests) / build succeeded |
 | 27 | Ruff / Mypy | **All checks passed** / **Success, 25 files** |
 | 28 | Image size | backend **534 MB**, frontend **74.1 MB** |
 | 29 | Dockerfile health check uses `/api/ready` | **PASS**; built image returns 200 readiness |

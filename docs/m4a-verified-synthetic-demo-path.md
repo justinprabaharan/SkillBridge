@@ -2,16 +2,17 @@
 
 > **Historical specification and evidence record.** This document was written against commit `3155a84` on 2026-12-07. Its baseline measurements and "not run" labels describe that baseline, not the current repository. Current status and current commands live in [README.md](../README.md), [rag.md](rag.md), and [evaluation.md](evaluation.md).
 >
-> Post-baseline changes that supersede individual baseline statements:
+> Post-baseline changes that supersede individual baseline statements (status
+> checked 2026-12-15; see [README.md](../README.md) for canonical current details):
 >
-> | Topic | Baseline in this document | Current state |
+> | Topic | Baseline in this document | Later state |
 > | --- | --- | --- |
-> | Repository HEAD | `3155a84` (2026-12-07) | `7c810d5` (2026-12-14) |
-> | Backend tests | 584 passed, 50 skipped | 721 passed, 66 skipped |
+> | Repository HEAD | `3155a84` (2026-12-07) | `3295fa4` (2026-12-15) plus cleanup working-tree changes |
+> | Backend tests | 584 passed, 50 skipped | 742 passed, 66 skipped offline; 808 passed with PostgreSQL/pgvector and Redis (2026-12-15) |
 > | mypy | 24 errors in 5 files | 0 errors; narrow third-party import overrides in `backend/pyproject.toml` |
-> | Frontend tests | 5 passed | 28 passed |
+> | Frontend tests | 5 passed | 39 passed (2026-12-15) |
 > | Analysis/revision persistence | process-local at baseline | durable in PostgreSQL mode (`002_analysis_state`) |
-> | Live Bedrock/Titan | optional, not run | bounded synthetic pilot recorded 2026-12-10; historical evidence, not re-run |
+> | Live Bedrock/Titan | optional, not run | bounded synthetic pilots recorded 2026-12-10 and 2026-12-14; historical evidence, not re-run |
 > | Tracked review patch | present and untouched | removed as an unused review artifact |
 >
 > The M4a evidence appendices remain valid for the T0 mock-mode browser run they describe. They do not establish live AI behavior.

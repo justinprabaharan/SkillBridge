@@ -117,12 +117,15 @@ Then set the five environment variables listed above and run
 
 ## Expected local result
 
-With the upgraded pins and both disposable services running, this pass recorded:
+With the upgraded pins and both disposable services running, the 2026-12-15
+quality pass recorded:
 
 - `742 passed, 66 skipped` offline.
 - `808 passed, 0 skipped` with PostgreSQL 17/pgvector and Redis enabled.
 - Ruff and mypy clean.
-- Frontend: 36 tests passed, lint clean, type check clean, build succeeded.
+- Frontend: 36 tests passed at that pass and 39 after the follow-up UI fixes
+  (retry-indexing client tests added); lint clean, type check clean, build
+  succeeded.
 - Docker: both images built; runtime checks passed.
 
 Live Bedrock workflows and hosted OIDC are not part of CI and are not claimed to

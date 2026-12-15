@@ -1,4 +1,30 @@
-# Interview Screening Readiness: Post-Push Audit
+# Interview Screening Readiness: Post-Push Audit (Historical)
+
+> **Historical document — audit date 2026-12-14, commit `b40f004`.** This report
+> records the repository state at that audit and the immediately following
+> post-audit remediation pass. It is preserved as historical evidence rather than
+> rewritten. Several statements below describe audit-time limitations that have
+> since been superseded: bounded one-shot repair for rejected structured output
+> was added (§"Consolidated re-verification"), genuine live-mode browser
+> screenshots were captured in `docs/evidence/live-demo/screenshots/`, and the
+> 2026-12-15 engineering quality pass expanded CI to five jobs, upgraded
+> dependencies, and added frontend lint/typecheck/API tests. Current status,
+> commands, and verified counts live in [README.md](../README.md),
+> [ENGINEERING_QUALITY_REVIEW.md](ENGINEERING_QUALITY_REVIEW.md), and
+> [CI_CD.md](CI_CD.md).
+>
+> **Path correction:** this audit refers to `backend/app/storage.py` and
+> `backend/app/postgres_repository.py`, which do not exist in the repository.
+> The actual persistence modules are `backend/app/catalog.py`,
+> `backend/app/persistence.py`, and `backend/app/analysis_state.py`.
+>
+> **Test-count note:** the audit body reports 721 passed / 66 skipped offline,
+> 787 passed with integration services, and 28 frontend tests. The post-audit
+> section reports 748 / 60, 808, and 28. Those are historical figures from
+> 2026-12-14. The 2026-12-15 quality pass and cleanup recorded 742 passed / 66
+> skipped offline, 808 passed / 0 skipped with PostgreSQL/pgvector and Redis,
+> and 39 frontend tests (see [README.md](../README.md)). Do not treat the
+> numbers below as current test counts.
 
 **Audit date:** 2026-12-14  
 **Repository:** `justinprabaharan/SkillBridge`  
@@ -31,7 +57,7 @@ statements describe the state at audit time, not the state after this pass.
 | Area | Verdict | Basis |
 | --- | --- | --- |
 | **Code completeness** | **Complete for the stated scope** | Upload → extraction/chunking → structured analysis → deterministic scoring → hybrid retrieval → grounded chat → persistence → owner isolation are all present. No architecture redesign was made. |
-| **Automated test coverage** | **Strong deterministic coverage; no line/branch percentage measured** | 748 passed / 60 skipped offline; **808 passed** with real PostgreSQL/pgvector and Redis; 28 frontend tests; Ruff and mypy clean. 20 new regression tests across evaluation and reliability. |
+| **Automated test coverage** | **Strong deterministic coverage; no line/branch percentage measured** | Historical post-audit figures: 748 passed / 60 skipped offline; **808 passed** with real PostgreSQL/pgvector and Redis; 28 frontend tests; Ruff and mypy clean. 20 new regression tests across evaluation and reliability. (Superseded by the 2026-12-15 counts in README: 742/66 offline, 808/0 integration, 39 frontend.) |
 | **Live API integrations** | **Verified live again on 2026-12-14** | Real Nova Lite analysis and Titan V2 embeddings through the running FastAPI app, pgvector, and Redis. Final chat verifier: 4/4 first-try successes, 0 rejections. No mock fallback; failures surface as sanitized errors. A bounded one-shot repair was added for rejected structured output. |
 | **RAG quality** | **Good on small synthetic fixtures; not general quality** | 13 live embeddings; hybrid retrieval returned 2 lexical + 13 vector candidates; valid citations on citation, alignment and multi-turn questions; unsupported question abstained; conflicting evidence still answered one-sidedly. Deterministic fixture metrics unchanged. Semantic entailment not measured. |
 | **Benchmark reliability** | **0/3 → 2/3 → 3/3 strict in two consecutive post-fix runs** | Evaluator taxonomy fixed exact-label brittleness; a targeted prompt rule fixed the model's phrase-literal classification (`AWS cloud experience` → `AWS`, Lambda/S3 as full evidence). Run 2 still needed the taxonomy for two phrase labels. Human review remains pending. See `LIVE_RELIABILITY_REMEDIATION.md`. |
@@ -61,8 +87,8 @@ statements describe the state at audit time, not the state after this pass.
 
 | Area | Conclusion | Basis |
 | --- | --- | --- |
-| **Code completeness** | **Complete for the stated Option 4 scope.** The upload → extraction/chunking → structured analysis → deterministic scoring → retrieval → grounded chat → persistence → owner isolation workflow is implemented, with deployment assets and CI. | Code inspection plus 787 passing backend tests and 28 passing frontend tests. |
-| **Test coverage** | **Strong deterministic coverage; no line/branch coverage percentage was measured.** Offline CI passes, and the opt-in PostgreSQL/pgvector and Redis tests all passed when real services were supplied. | `721 passed, 66 skipped` offline; `787 passed, 0 skipped` with integration services; ruff, mypy, frontend build/tests pass. |
+| **Code completeness** | **Complete for the stated Option 4 scope.** The upload → extraction/chunking → structured analysis → deterministic scoring → retrieval → grounded chat → persistence → owner isolation workflow is implemented, with deployment assets and CI. | Code inspection plus 787 passing backend tests and 28 passing frontend tests at audit time (later counts in README). |
+| **Test coverage** | **Strong deterministic coverage; no line/branch coverage percentage was measured.** Offline CI passes, and the opt-in PostgreSQL/pgvector and Redis tests all passed when real services were supplied. | Audit-time counts: `721 passed, 66 skipped` offline; `787 passed, 0 skipped` with integration services; ruff, mypy, frontend build/tests pass. |
 | **Live API integration** | **Verified live on 2026-12-14** for Amazon Nova Lite and Titan Text Embeddings V2, including a full live RAG pilot that passed all 9 checks. **Reliability caveat:** one earlier structured-analysis attempt in the same pilot failed with invalid JSON. | Direct provider probes, a 14-request successful RAG pilot, and a failed 5-request pilot attempt. |
 | **RAG quality** | **Good evidence on small synthetic fixtures and one live synthetic pilot; not general retrieval quality.** Hybrid retrieval improved the deterministic fixture metrics and the live pilot retrieved the right AWS evidence, preserved citations, and abstained on insufficient evidence. | Deterministic retrieval evaluation, 12-case golden suite, and live pilot checks. |
 | **AI quality** | **Not established as an accuracy claim.** The bounded live benchmark produced the expected application scores on 3/3 cases, but its strict automated checks passed 0/3 because the model named the requirement `AWS cloud experience` instead of the expected `AWS`. Human review fields remain pending. | Live benchmark report and output inspection. |
@@ -85,7 +111,7 @@ statements describe the state at audit time, not the state after this pass.
   - Recorded ledger cost for the three runs in §7 is about **US$0.00171**.
 - **Credentials:** the cached AWS login session was expired at the start of the audit. It was refreshed during the audit, STS then succeeded for the `skillbridge-dev` profile in `ap-southeast-2`, and the live runs below completed. No credential material, account identifier, or token is reproduced in this report.
 - **Live verification level:** the full RAG pilot exercised the real FastAPI application, real PostgreSQL/pgvector database, real Bedrock Runtime calls, and real retrieval/grounding code through a FastAPI `TestClient`. It did not exercise a browser UI or a deployed network service.
-- **Screenshots:** no new screenshots were captured. Existing screenshots in `docs/evidence/m4a4/screenshots/` are mock-mode evidence and remain labeled as such in `README.md`. No live-mode screenshot is claimed.
+- **Screenshots:** no new screenshots were captured during this audit. Existing screenshots in `docs/evidence/m4a4/screenshots/` are mock-mode evidence and remain labeled as such in `README.md`. No live-mode screenshot was claimed at audit time; the post-audit remediation pass later captured genuine live-mode screenshots in `docs/evidence/live-demo/screenshots/` (see the consolidated section above).
 
 ---
 
@@ -138,7 +164,7 @@ The CI workflow does **not** run opt-in PostgreSQL/Redis integration tests or li
 | Retention and selection | `backend/app/main.py`, memory and PostgreSQL repositories | One resume, multiple retained jobs, re-analysis, owner-scoped delete |
 | Retrieval | `backend/app/retrieval.py` | BM25 lexical retrieval; optional hybrid BM25 + pgvector cosine retrieval fused with Reciprocal Rank Fusion; scoped to the selected resume/job |
 | Grounded chat | `backend/app/chat.py` | Source-scoped evidence, structured claims, citation membership checks, deterministic absence verification, abstention |
-| Persistence | `backend/app/storage.py`, `backend/app/postgres_repository.py`, migrations | In-memory default; opt-in PostgreSQL/pgvector persistence for documents, chunks, embeddings, analyses, revisions |
+| Persistence | `backend/app/catalog.py`, `backend/app/persistence.py`, `backend/app/analysis_state.py`, migrations | In-memory default; opt-in PostgreSQL/pgvector persistence for documents, chunks, embeddings, analyses, revisions |
 | Auth and isolation | `backend/app/auth.py`, `backend/app/identity.py`, `backend/app/main.py` | Loopback-only development identity outside production; OIDC/JWT/JWKS verification path; owner-scoped routes and SQL |
 | Rate limiting | `backend/app/ratelimit.py` | In-memory and Redis-backed limiter paths |
 | Frontend | `frontend/src/` | Upload, analysis, evidence/gap review, chat, delete confirmation, error states; OIDC Authorization Code + PKCE code path |
@@ -196,7 +222,7 @@ The CI workflow does **not** run opt-in PostgreSQL/Redis integration tests or li
 | Google OAuth / hosted IdP | **Not verified** | Do not claim as live or tested end-to-end. |
 | Docker Compose stack and AWS deployment assets | **Implemented; not deployed or verified end-to-end** | No AWS provisioning, CloudFormation/EC2/CloudFront deployment, TLS stack, or load test was run. |
 | CI pipeline | **Verified** | Run `49321772805` succeeded for `b40f004`. |
-| Genuine live-mode UI screenshots | **Not produced** | Existing screenshots are mock-mode only and remain labeled as mock. |
+| Genuine live-mode UI screenshots | **Produced in the post-audit pass (2026-12-14)** | Six genuine live-mode screenshots and logs are in `docs/evidence/live-demo/screenshots/` and `docs/evidence/live-demo/README.md`; existing mock-mode screenshots remain labeled as mock. |
 
 ---
 
@@ -206,8 +232,8 @@ The CI workflow does **not** run opt-in PostgreSQL/Redis integration tests or li
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Offline pytest | `python -m pytest -q -rs` from `backend` | **721 passed, 66 skipped, 6 warnings** in 30.01s local; CI: **721 passed, 66 skipped** in 7.90s |
-| Full pytest with integration services | Same command with PostgreSQL/Redis env vars | **787 passed, 0 skipped, 0 failed, 6 warnings** in 56.03s |
+| Offline pytest | `python -m pytest -q -rs` from `backend` | **721 passed, 66 skipped, 6 warnings** in 30.01s local; CI: **721 passed, 66 skipped** in 7.90s (audit-time figure; see README for current count) |
+| Full pytest with integration services | Same command with PostgreSQL/Redis env vars | **787 passed, 0 skipped, 0 failed, 6 warnings** in 56.03s (audit-time figure) |
 | Ruff | `python -m ruff check .` | **All checks passed!** |
 | mypy | `python -m mypy app` | **Success: no issues found in 25 source files** |
 
@@ -219,7 +245,7 @@ The 66 skipped offline tests are the opt-in PostgreSQL/pgvector and Redis tests.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Tests | `npm.cmd test` | **28 passed, 0 failed, 0 skipped** |
+| Tests | `npm.cmd test` | **28 passed, 0 failed, 0 skipped** at audit time (39 after the 2026-12-15 UI test additions) |
 | Production build | `npm.cmd run build` (`tsc -b && vite build`) | **Success**; 30 modules transformed; built in 2.75s local; CI built in 1.05s |
 
 ### 6.3 Deterministic evaluation scripts
@@ -417,7 +443,7 @@ The direct Nova/Titan probes used only a handful of tokens and are not separatel
 - **Semantic entailment:** citation membership checks are not a proof that a cited passage actually supports every claim.
 - **Prompt-injection resistance:** prompt framing is tested with fixed responses, not measured adversarially against a live model.
 - **Recommendation quality:** the live benchmark explicitly leaves recommendation relevance, evidence relevance, explanation consistency, and recommendation quality pending independent human review.
-- **Structured-output reliability:** one of two live analysis attempts failed with invalid JSON despite `temperature=0` and `end_turn`. The current design rejects it rather than retrying. This should be addressed before production use.
+- **Structured-output reliability:** one of two live analysis attempts failed with invalid JSON despite `temperature=0` and `end_turn`. At audit time the design rejected it rather than retrying; the post-audit remediation pass added one bounded repair attempt (see [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md)), but the repair path was not live-triggered for analysis and provider reliability remains a production concern.
 - **Consistency across repeated analyses:** not included in the initial bounded benchmark; the historical ledger and current pilot have different repeat-generation observations, reinforcing that provider output is not guaranteed deterministic.
 - **Live UI behavior:** the live path was exercised at the API/application layer, not in a browser.
 
@@ -460,7 +486,7 @@ Remaining security limitations:
 | --- | --- | --- |
 | Hosted OIDC/Google OAuth not verified | High | Auth primitives are unit-tested, but no real identity provider, browser PKCE flow, token rotation, or real-user access path was exercised. |
 | AWS deployment assets not deployed/verified | High | Compose and AWS scripts exist, but provisioning, TLS, migrations in deployment, health checks, and rollback were not run. |
-| Intermittent structured-output validity | High | One of two live analysis attempts returned invalid JSON (`end_turn`, not truncation). Current behavior is sanitized `502` with no retry/repair path. |
+| Intermittent structured-output validity | High | One of two live analysis attempts returned invalid JSON (`end_turn`, not truncation). At audit time behavior was sanitized `502` with no retry/repair path; a bounded one-shot repair was added in the post-audit remediation pass (see [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md)), with residual provider nondeterminism still unmeasured. |
 | Human quality evaluation absent | High | Live classification/recommendation/evidence relevance has not been independently reviewed; the benchmark's human-review fields are pending. |
 | No realistic load, soak, or concurrency test | High | Synchronous analysis and per-chunk embedding requests can be slow; timeouts and quota behavior at scale are unmeasured. |
 | Synchronous embedding and analysis | Medium | No queue/worker/background job; upload-time embedding is one provider request per chunk; analysis blocks the request. |
@@ -488,7 +514,7 @@ What would materially change this verdict:
 - **Real AI integration, not a wrapper claim:** both Nova Lite and Titan were called successfully, with model IDs, region, token counts, latencies, request caps, and cost ledgers documented.
 - **End-to-end RAG reasoning:** hybrid retrieval, pgvector persistence, RRF fusion, calibrated vector gate, citation validation, and abstention are implemented and tested.
 - **Honest failure handling:** validation failures return sanitized `502` errors; there is no silent mock fallback; mock mode is explicitly labeled as non-AI.
-- **Testing discipline:** 787 backend tests including real PostgreSQL/pgvector and Redis, 28 frontend tests, lint/type checks, CI, and deterministic evaluation scripts.
+- **Testing discipline:** 787 backend tests including real PostgreSQL/pgvector and Redis, 28 frontend tests, lint/type checks, CI, and deterministic evaluation scripts (audit-time counts; later counts in README).
 - **Evaluation honesty:** deterministic fake evaluations are separated from live runs, and human-review fields are left pending rather than filled with invented scores.
 - **Security awareness:** owner-scoped data access, JWT/JWKS verification, production fail-closed validation, loopback-only development identity, rate limiting, and secret-safe logging.
 - **Good debugging narrative:** the audit itself surfaced a real reliability defect (invalid JSON on one live attempt) and an evaluation-harness strictness issue (`AWS cloud experience` vs `AWS`). Being able to explain both is stronger than claiming everything passed.
@@ -502,7 +528,7 @@ What would materially change this verdict:
 | "What do your evaluation numbers mean?" | The fake 10/10 verifies application logic with canned outputs. The retrieval metrics are on a small hand-assigned fixture. The live benchmark matched scores 3/3 but failed strict requirement-name checks 0/3; human quality review is still pending. |
 | "How do you prevent hallucinated citations?" | Evidence must resolve to selected resume/job chunks, quotes/offsets are validated, chat claims must cite retrieved IDs, absence claims use deterministic full-document search, and insufficient evidence triggers abstention. Still, membership is not semantic entailment. |
 | "Is it production-ready?" | No. Hosted auth, deployment, load testing, human evaluation, structured-output reliability, and observability remain open. |
-| "Why no live screenshot?" | The live verification was API-level through the real FastAPI app, Postgres, and Bedrock; no browser automation was run in this audit, and I did not fabricate one. Existing screenshots are explicitly mock-mode. |
+| "Why no live screenshot?" | During this audit the live verification was API-level through the real FastAPI app, Postgres, and Bedrock; no browser automation was run then, and none was fabricated. The post-audit remediation pass subsequently captured genuine live-mode browser screenshots in `docs/evidence/live-demo/screenshots/` (2026-12-14, synthetic data). |
 
 ### 11.3 Overall interview position
 
@@ -543,7 +569,7 @@ $env:REDIS_INTEGRATION_TEST_URL = "redis://127.0.0.1:6379/15"
 J:\Project\Logistics\Repo\SkillBridge\.venv\Scripts\python.exe -m pytest -q -rs
 ```
 
-Expected full result in this audit: `787 passed, 6 warnings`.
+Expected full result at audit time: `787 passed, 6 warnings` (historical; current counts in README).
 
 ### 12.4 Frontend checks
 
@@ -625,7 +651,7 @@ Existing repository evidence reviewed:
 - `docs/evidence/vector-threshold-calibration.json` — historical Titan threshold calibration.
 - `docs/evidence/chat-evaluation.log`, `docs/evidence/retrieval-evaluation-after-fix.log` — deterministic history.
 - `docs/evidence/m4a4/` — mock-mode browser journey evidence and screenshots.
-- `.github/workflows/ci.yml` — offline backend/frontend CI gates.
+- `.github/workflows/ci.yml` — offline backend/frontend CI gates at audit time (expanded on 2026-12-15 to five jobs including PostgreSQL/Redis integration, Docker smoke tests, dependency audits, and gitleaks; see `docs/CI_CD.md`).
 
 Evidence added by the post-audit remediation pass:
 
@@ -637,8 +663,8 @@ Evidence added by the post-audit remediation pass:
 Evidence produced by this audit (reported inline above):
 
 - Git and GitHub Actions verification for `b40f004` / run `49321772805`.
-- Local full integration test run: `787 passed`.
-- Frontend: `28 passed`, production build success.
+- Local full integration test run: `787 passed` (audit-time figure).
+- Frontend: `28 passed` at audit time, production build success.
 - Deterministic evaluation outputs: fake benchmark 10/10, retrieval metrics, chat 5/5.
 - Live direct Nova and Titan results.
 - Two bounded RAG pilot runs (one invalid-JSON failure, one 14/14 success with 9/9 checks).
@@ -654,6 +680,6 @@ Evidence produced by this audit (reported inline above):
 - Human evaluation was not performed; no subjective quality scores are inferred from deterministic checks.
 - The successful live RAG pilot used a 4-chunk synthetic corpus and five questions; it is integration and behavior evidence, not a benchmark of general RAG accuracy.
 - The deterministic retrieval fixture uses hand-assigned vectors, not live embeddings.
-- No browser UI session was run in live mode, and no live-mode screenshots were created.
+- No browser UI session was run in live mode during this audit; genuine live-mode screenshots were created later in the post-audit remediation pass (`docs/evidence/live-demo/screenshots/`).
 - No hosted identity provider, AWS deployment, load test, security penetration test, or production cost/quota test was run.
 - Existing historical documents were not rewritten. Some `README.md` status lines describe an earlier documentation pass and therefore do not mention the 2026-12-14 re-verification reported here.

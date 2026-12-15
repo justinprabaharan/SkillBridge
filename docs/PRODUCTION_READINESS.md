@@ -1,5 +1,20 @@
 # SkillBridge AI — Production Readiness Assessment
 
+> **Historical assessment — 2026-12-14, commit `b40f004`.** This assessment is
+> dated and preserved for its readiness judgment and open blockers. A number of
+> delivery/CI statements were superseded by the 2026-12-15 engineering quality
+> pass: the workflow now has five jobs (offline backend, PostgreSQL/Redis
+> integration with migrations and zero-skip guard, frontend including
+> lint/typecheck, Docker build/smoke/non-root checks, and `pip-audit`/`npm
+> audit`/gitleaks); the backend image health check now uses `/api/ready`;
+> dependency advisories were upgraded and cleared; and the frontend test suite
+> grew from 28 to 36 and then 39 tests after follow-up UI fixes. Current verified
+> details and commands are in [README.md](../README.md),
+> [ENGINEERING_QUALITY_REVIEW.md](ENGINEERING_QUALITY_REVIEW.md), and
+> [CI_CD.md](CI_CD.md). The verdict **not production-ready** still stands because
+> hosted OIDC, deployment, load/soak, backups, observability, and human quality
+> evaluation remain open.
+
 **Assessment date:** 2026-12-14  
 **Revision assessed:** `b40f00454fea1201e8453b95c11c7cd5443042bf` (`main`) plus the
 uncommitted evaluation-harness changes described in §8  
@@ -22,19 +37,19 @@ stack was exercised for this assessment.
 | # | Requirement | Classification | Evidence and limitation |
 | --- | --- | --- | --- |
 | 1 | AWS deployment configuration | **Implemented, unverified** | `deploy/aws/` contains preflight, provision, deploy, rollback, cleanup, status scripts plus a CloudFormation template and CloudFront/TLS procedure. Compose and Caddy assets were inspected. Nothing was provisioned or deployed; no AWS state was changed in this assessment. |
-| 2 | Secrets and credential management | **Partially implemented** | Deploy assets render `/opt/skillbridge/.env` from SSM `SecureString` parameters and keep file mode 600 (`deploy/aws/render-env.sh`). Local runs used the `skillbridge-dev` profile. `deploy/.env` is git-ignored. Gaps: static `AWS_ACCESS_KEY_ID`/`SECRET_ACCESS_KEY` are still accepted by the Compose file, there is no rotation procedure, no secret scanner in CI, and no evidence of parameter-policy or KMS configuration beyond the template. |
+| 2 | Secrets and credential management | **Partially implemented** | Deploy assets render `/opt/skillbridge/.env` from SSM `SecureString` parameters and keep file mode 600 (`deploy/aws/render-env.sh`). Local runs used the `skillbridge-dev` profile. `deploy/.env` is git-ignored. Gaps: static `AWS_ACCESS_KEY_ID`/`SECRET_ACCESS_KEY` are still accepted by the Compose file, there is no rotation procedure, and no evidence of parameter-policy or KMS configuration beyond the template. At assessment time there was no secret scanner in CI; the 2026-12-15 quality pass added a gitleaks working-tree scan to CI. |
 | 3 | Authentication and authorization | **Partially implemented; owner isolation verified locally** | Every document/analysis/chat route resolves an owner and SQL queries are owner-scoped; cross-owner access returns non-enumerating 404s in tests. Loopback-only development identity is rejected when forwarding headers are present and is disabled outside development/test. Hosted user authentication was not exercised. |
 | 4 | OIDC/JWKS verification | **Implemented, unit-tested, not live-verified** | `app/auth.py` verifies asymmetric signature, algorithm allowlist, issuer, audience (or Cognito `client_id`), expiry/not-before/issued-at with leeway, token type, and uses a TTL JWKS cache with one throttled rotation refetch. `HS*`/`none` are rejected and production startup requires HTTPS issuer/JWKS. All tests use a mock JWKS; no hosted IdP was reached. |
 | 5 | PostgreSQL connection handling and migrations | **Implemented and verified locally** | Real `pgvector/pgvector` PostgreSQL 17 on 5434/5435. `alembic upgrade head` applied both revisions to a fresh database. Engine uses `pool_pre_ping`, bounded pool/overflow/timeout/recycle. Full suite with integration services: **808 passed**. Exact-scan vector search (`<=>` ordering) has no ANN index. Migrations are forward-only. |
 | 6 | Redis rate limiting and failure behavior | **Implemented and verified locally** | Atomic Lua sliding window using the Redis server clock; per-user and per-IP categories. Store failure raises 503 and fails closed; readiness pings Redis; production refuses to start without Redis. Integration tests passed against real Redis 7; no load or multi-instance test was run. |
-| 7 | Health and readiness endpoints | **Implemented and verified locally** | `/api/health` (liveness) and `/api/ready` (DB readiness plus Redis ping) returned 200 in the live run. The image healthcheck uses `/api/health`; Compose uses `/api/ready` and deploy scripts wait on `/api/ready`. Not verified behind Caddy/CloudFront or as an orchestrator probe. |
+| 7 | Health and readiness endpoints | **Implemented and verified locally** | `/api/health` (liveness) and `/api/ready` (DB readiness plus Redis ping) returned 200 in the live run. At assessment time the image healthcheck used `/api/health`; the 2026-12-15 quality pass changed it to `/api/ready` to match Compose and deploy scripts. Not verified behind Caddy/CloudFront or as an orchestrator probe. |
 | 8 | Structured logging and sensitive-data redaction | **Partially implemented** | `SensitiveDataFilter` redacts bearer tokens, JWTs, and secret query parameters on root/uvicorn/app loggers. Provider logs carry request ID, model ID, outcome, latency, and token metadata without prompt text. Gaps: logs are plain text, not JSON; there is no application request-ID/correlation middleware, no per-request duration/status log of our own, and no tested guarantee for every third-party logger. |
 | 9 | Metrics and distributed tracing | **Not implemented** | No metrics endpoint, counters/histograms, OpenTelemetry/ADOT tracing, dashboards, or alerting. Only CloudWatch log shipping is described in deployment assets. Cost attribution is limited to bounded pilot scripts, not runtime telemetry. |
 | 10 | Error handling and retry behavior | **Partially implemented** | Provider errors, invalid JSON, invalid citations, and ungrounded claims map to sanitized `502`s; storage/retrieval failures map to `503`; unexpected errors to a generic `500`. No mock fallback exists. A **bounded one-shot repair** now runs for rejected chat generations and for analysis JSON-syntax failures: same evidence, re-validated, original failure logged, repair tokens/latency logged, sanitized error if it fails. Transport/provider errors still have no retry, backoff, circuit breaker, or dead-letter path. Final live verifier: 4/4 first-try chat successes and 0 rejections; earlier session still recorded 6 rejections. See `LIVE_RELIABILITY_REMEDIATION.md`. |
 | 11 | File upload security | **Implemented and verified by tests** | Extension allowlist (PDF/DOCX/TXT), byte-size ceiling, PDF page cap, DOCX archive entry/size/expanded-size caps, extracted-character cap, filename normalization, request-size middleware for chunked bodies, and text-only extraction. No malware/AV scanning, content-type sniffing beyond the extension checks, or PDF JavaScript/exploit inspection. |
 | 12 | Database backup and recovery | **Not implemented** | No `pg_dump`/restore script, scheduled snapshot, retention policy, RPO/RTO target, or restore drill. Deployment assets use an encrypted EBS volume and the README says to restore from a snapshot if a rollback crosses a destructive migration, but that is a manual statement, not an implemented or tested procedure. |
 | 13 | Docker production configuration | **Implemented; local stack verified 2026-12-15** | Multi-stage backend runs as non-root UID 10001 with read-only root, tmpfs `/tmp`, `no-new-privileges`, memory limit, and a healthcheck; frontend runs as non-root UID 101 in `nginx-unprivileged`; migrations run as a one-shot service; Caddy terminates TLS with HSTS. Built, started, health-checked, persisted across restarts, and tested with real PostgreSQL/pgvector and Redis locally. AWS deployment remains unverified; images are tag-pinned but not digest-pinned, with no image scan, SBOM, or signature verification. See `DOCKER_DEPLOYMENT.md`. |
-| 14 | CI/CD and deployment automation | **Partially implemented** | `.github/workflows/ci.yml` runs Ruff, mypy, offline pytest, and the three deterministic evaluation scripts plus frontend tests/build. It does **not** run PostgreSQL/Redis integration tests, live provider smoke tests, container builds, scans, or any deployment job. Deploy/rollback automation exists as reviewed scripts requiring manual approval; it was not executed. |
+| 14 | CI/CD and deployment automation | **Partially implemented** | At assessment time `.github/workflows/ci.yml` ran Ruff, mypy, offline pytest, and the three deterministic evaluation scripts plus frontend tests/build. The 2026-12-15 quality pass expanded it to five jobs covering PostgreSQL/Redis integration with migrations and zero-skip guard, frontend lint/typecheck, Docker builds/smoke/non-root checks, and `pip-audit`/`npm audit`/gitleaks. It still does **not** run live provider smoke tests or any deployment job. Deploy/rollback automation exists as reviewed scripts requiring manual approval; it was not executed. |
 | 15 | Load and concurrency behavior | **Not implemented** | No load, soak, stress, or concurrency test. Analysis and upload-time embedding are synchronous in the request path (one Bedrock request per chunk); timeouts, quotas, pgvector exact-scan latency at scale, and multi-worker rate-limit behavior are unmeasured. |
 
 ---
@@ -61,10 +76,13 @@ Ordered by what would block a real deployment:
 5. **No malware/content inspection for uploads.** Type/size/zip-bomb guards exist,
    but files are not scanned.
 6. **Secret handling is procedural.** SSM SecureString rendering and mode 600 are
-   good, but rotation, least-privilege IAM verification, and CI secret scanning
-   are absent; Compose still accepts static AWS keys.
-7. **No dependency/image vulnerability management.** No `pip-audit`, `npm audit`
-   gate, image scan, SBOM, or digest pinning.
+   good, but rotation and least-privilege IAM verification are absent, and
+   Compose still accepts static AWS keys. A gitleaks working-tree secret scan was
+   added to CI by the later 2026-12-15 quality pass (the assessment itself was
+   dated 2026-12-14).
+7. **Image supply-chain management is incomplete.** Dependency audits
+   (`pip-audit`, `npm audit`) were added by the later 2026-12-15 quality pass,
+   but there is still no container image scan, SBOM, or digest pinning.
 8. **No penetration test, WAF, or abuse-rate validation.** Rate limiting is
    implemented but not tested under adversarial or distributed load.
 9. **No tenant/plan isolation or cost guard.** Any authenticated owner can trigger
@@ -82,9 +100,13 @@ Ordered by what would block a real deployment:
    all owner-visible chunks. Fine for pilot-sized data, unproven at scale.
 4. **Synchronous provider work.** Long analyses and one embedding request per
    chunk are served inline; there is no queue, worker, or retry/repair job.
-5. **No structured-output repair policy.** One bad JSON response or citation set
-   fails the request. The live session produced 6 such rejections. A bounded
-   repair or self-check step is not implemented.
+5. **Structured-output repair is narrow and newly added.** At assessment time
+   one bad JSON response or citation set simply failed the request (the live
+   session produced 6 such rejections). The later reliability pass implemented a
+   bounded one-shot repair for repairable chat and analysis JSON-syntax failures
+   (see §1 item 10 and [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md));
+   transport/provider retries/backoff and repair success-rate measurement remain
+   open.
 6. **No deployed-environment verification.** TLS via Caddy/CloudFront, DNS,
    migrations during deploy, rollback safety, and instance-role Bedrock access are
    procedural only.
@@ -140,7 +162,7 @@ Before any production claim, all of the following must be true and evidenced:
 | No metrics/tracing/alerting | Medium | Failures are visible only to someone reading logs |
 | Synchronous provider calls, no queue/retry | Medium | Throughput and recovery cost are bounded by request latency and luck |
 | Exact pgvector scan, no ANN index | Medium | Latency at realistic corpus size is unmeasured |
-| Tag-pinned images, no scanning/SBOM | Medium | Supply-chain risk is unmanaged |
+| Tag-pinned images, no image scanning/SBOM | Medium | Dependency audits now run in CI (2026-12-15), but image scanning, SBOM, and digest pinning remain unmanaged |
 | Evaluator nomenclature policy is new and small | Low | Only 3 synthetic cases exercise the live path; the taxonomy is reviewed but narrow |
 
 **Production readiness is not claimed.** Closing the High blockers above is the
@@ -154,9 +176,9 @@ minimum bar.
 | --- | --- | --- |
 | Ruff | `python -m ruff check .` (backend) | `All checks passed!` |
 | mypy | `python -m mypy app` (backend) | `Success: no issues found in 25 source files` |
-| Offline tests | `python -m pytest -q` (backend) | **748 passed, 60 skipped** (integration tests skip without services) |
-| Full tests with real PostgreSQL/pgvector + Redis | same command with integration env vars | **808 passed, 0 failed, 0 skipped** |
-| Frontend tests | `npm test` (frontend) | **28 passed, 0 failed** |
+| Offline tests | `python -m pytest -q` (backend) | **748 passed, 60 skipped** at assessment time (later 2026-12-15 quality pass: 742 passed, 66 skipped; see README) |
+| Full tests with real PostgreSQL/pgvector + Redis | same command with integration env vars | **808 passed, 0 failed, 0 skipped** at assessment/quality-pass time |
+| Frontend tests | `npm test` (frontend) | **28 passed, 0 failed** at assessment time (later 36, then 39 after follow-up UI tests; see README) |
 | Frontend build | `npm run build` (frontend) | Success, 30 modules, ~3 s |
 | Deterministic benchmark | `python -m scripts.evaluate_benchmark` | PASS (18 inventory cases; arithmetic only) |
 | Fake benchmark | `python -m scripts.evaluate_benchmark --mode fake` | PASS (10/10 cases, 8/8 score agreement) |

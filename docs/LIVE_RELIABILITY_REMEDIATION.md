@@ -53,17 +53,17 @@ IDs present verbatim in `retrieved_evidence` are citable.
 
 A captured live response was a valid claim object wrapped in a Markdown fence:
 
-```
+````
 ```json
 { "insufficient_evidence": false, "claims": [...] }
 ```
-```
+````
 
 Strict `model_validate_json` rejected the fence before any citation check, producing
 a `502` with no citation diagnosis. The prompt already bans Markdown, so this is a
 model instruction-following failure; the validator had no presentation tolerance.
 
-**Fix:** `app/chat.py` unwraps exactly one complete ```json fence and re-validates.
+**Fix:** `app/chat.py` unwraps exactly one complete Markdown JSON fence and re-validates.
 Partial fences, surrounding prose, and any fenced payload that fails citation,
 scope, anchor, or absence checks are still rejected. This removes presentation
 noise, not validation.
@@ -237,6 +237,11 @@ success rate across a larger corpus.
 ---
 
 ## 7. Verification commands and results
+
+> Counts in this table are historical for the 2026-12-14 remediation pass. The
+> later 2026-12-15 quality pass and cleanup recorded 742 passed / 66 skipped
+> offline, 808 passed / 0 skipped with PostgreSQL/pgvector and Redis, and 39
+> frontend tests; see [README.md](../README.md).
 
 | Check | Result |
 | --- | --- |

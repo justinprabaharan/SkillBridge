@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { analyzeDocuments, askQuestion, deleteDocument, getIndexingStatus, listDocuments, uploadDocument } from "./api";
+import { analyzeDocuments, askQuestion, deleteDocument, getIndexingStatus, listDocuments, retryIndexing, uploadDocument } from "./api";
 import type { Analysis, ChatResponse, Classification, DocumentReference, IndexingStatus, UploadKind } from "./api";
 import {
   completeSignInIfNeeded,
@@ -27,6 +27,7 @@ const pendingText: Record<string, string> = {
   analysis: "Analyzing selected job",
   chat: "Answering question",
   delete: "Deleting document",
+  indexing: "Retrying vector indexing",
 };
 
 const relevanceText: Record<"relevant" | "uncertain" | "none", string> = {
@@ -45,7 +46,7 @@ function indexingDescription(indexing: IndexingStatus | null): string {
     case "indexed":
       return `Vector indexing complete: ${indexing.indexed_chunks} of ${indexing.expected_chunks} chunks.`;
     case "partial":
-      return `Vector indexing partial: ${indexing.indexed_chunks} of ${indexing.expected_chunks} chunks. Retry availability depends on the backend response.`;
+      return `Vector indexing partial: ${indexing.indexed_chunks} of ${indexing.expected_chunks} chunks.`;
     case "failed":
       return `Vector indexing failed: ${indexing.indexed_chunks} of ${indexing.expected_chunks} chunks.`;
   }
@@ -183,6 +184,7 @@ function App() {
   function clearResults() {
     setResult(null);
     setChat(null);
+    setQuestion("");
     setError(null);
   }
 
@@ -257,6 +259,16 @@ function App() {
     }
   }
 
+  function retryItemIndexing(item: DocumentReference) {
+    void run("indexing", async () => {
+      const indexing = await retryIndexing(item.id);
+      setDocuments((previous) => previous.map((entry) => (
+        entry.id === item.id ? { ...entry, indexing } : entry
+      )));
+      setNotice(`Indexing status updated for ${item.filename}.`);
+    });
+  }
+
   function documentCard(kind: UploadKind, title: string) {
     const type = kind === "resume" ? "resume" : "job";
     const selected = kind === "resume" ? resumeId : jobId;
@@ -295,6 +307,13 @@ function App() {
               <span className="badge">{item.document_type}</span>
             </div>
             <IndexingStatusLine indexing={item.indexing} />
+            {item.indexing?.retryable && (
+              <button type="button" className="secondary" disabled={pending !== null}
+                onClick={() => retryItemIndexing(item)}
+                aria-label={`Retry indexing for ${item.filename}`}>
+                {pending === "indexing" ? "Retrying..." : "Retry indexing"}
+              </button>
+            )}
             <button type="button" className="secondary" disabled={pending !== null}
               onClick={(event) => requestDelete(item, event.currentTarget)}
               aria-label={`Delete ${item.filename}`}>Delete</button>
@@ -333,7 +352,7 @@ function App() {
         <span className="eyebrow">SKILLBRIDGE AI</span>
         <h1>Understand your fit. Discover your next steps.</h1>
         <p>Compare one resume with multiple job descriptions for career preparation.</p>
-        <p className="notice">Assignment demo: configure the local mock provider. Mock comparisons and chat are illustrative, not AI; the active result mode is shown after analysis.</p>
+        <p className="notice">Result mode is explicit: LOCAL MOCK PREVIEW is a deterministic text comparison, not AI; YOUR RESULTS is AI analysis that still requires review against the source documents.</p>
         {oidcConfigured && (
           <p className="auth-status">
             Signed in.{" "}
@@ -346,9 +365,8 @@ function App() {
         {pending === "documents" && <p className="notice" role="status">Loading documents...</p>}
         {loaded && pending === null && documents.length === 0 && !error && (
           <p className="notice empty-state">
-            No documents are loaded. This local demo keeps documents, analyses, and chat state in backend process
-            memory, so they are lost when the backend restarts. If you just restarted it, this empty list is
-            expected: upload the three synthetic files again.
+            No documents are loaded. Upload a synthetic resume and job description to begin. The default memory
+            store clears uploaded documents and analyses when the backend restarts; PostgreSQL mode preserves them.
           </p>
         )}
         <div className="grid">

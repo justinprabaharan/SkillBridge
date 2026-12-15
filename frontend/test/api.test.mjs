@@ -152,3 +152,35 @@ test("a 401 clears the session and asks the user to sign in again", async () => 
   await assert.rejects(() => api.listDocuments(), /session is missing or expired/i);
   assert.equal(storage.getItem("skillbridge.access_token"), null);
 });
+
+const INDEXING_STATUS = {
+  status: "indexed",
+  expected_chunks: 3,
+  indexed_chunks: 3,
+  retryable: false,
+};
+
+test("retryIndexing posts to the retry endpoint and validates the response", async () => {
+  const api = await loadApi();
+  const calls = mockFetch(() => new Response(JSON.stringify(INDEXING_STATUS), { status: 200 }));
+
+  const result = await api.retryIndexing("resume-1");
+  assert.equal(result.status, "indexed");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /\/api\/documents\/resume-1\/indexing\/retry$/);
+  assert.equal(calls[0].init.method, "POST");
+});
+
+test("retryIndexing rejects malformed indexing responses", async () => {
+  const api = await loadApi();
+  mockFetch(() => new Response(JSON.stringify({ status: "indexed" }), { status: 200 }));
+
+  await assert.rejects(() => api.retryIndexing("resume-1"), /unexpected indexing status/);
+});
+
+test("indexing conflicts explain in-progress or not-enabled states", async () => {
+  const api = await loadApi();
+  mockFetch(() => new Response(JSON.stringify({ detail: "conflict" }), { status: 409 }));
+
+  await assert.rejects(() => api.retryIndexing("resume-1"), /already in progress or vector indexing is not enabled/);
+});
