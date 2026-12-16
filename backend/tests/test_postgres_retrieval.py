@@ -420,7 +420,7 @@ def run_hybrid_chat(
             chunking_config=ChunkingConfig(),
         ),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     prompts: list[str] = []
 
     class Llm:
@@ -475,7 +475,7 @@ def run_hybrid_chat(
             headers=headers,
             params={"resume_id": resume["id"]},
         ).json()
-        monkeypatch.setattr(api, "provider", Llm())
+        monkeypatch.setitem(api.app.state._state, "provider", Llm())
         chat = client.post(
             "/api/chat",
             headers=headers,

@@ -1626,6 +1626,63 @@ def test_generalized_cloud_provider_evidence_is_vendor_specific(
 
 
 @pytest.mark.parametrize(
+    ("skill", "description", "resume", "expected"),
+    [
+        (
+            "Database",
+            "PostgreSQL database experience",
+            "Professional Experience\nBuilt database services.",
+            "missing",
+        ),
+        (
+            "Database",
+            "PostgreSQL database experience",
+            "Professional Experience\nBuilt PostgreSQL database services.",
+            "full",
+        ),
+        (
+            "Cache",
+            "Redis cache experience",
+            "Professional Experience\nBuilt cache services.",
+            "missing",
+        ),
+        (
+            "Cache",
+            "Redis cache experience",
+            "Professional Experience\nBuilt Redis cache services.",
+            "full",
+        ),
+        (
+            "Cloud",
+            "Cloud platform experience",
+            "Professional Experience\nBuilt cloud services.",
+            "full",
+        ),
+    ],
+)
+def test_named_technology_evidence_is_required_beyond_generic_category(
+    skill: str, description: str, resume: str, expected: str
+) -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": skill,
+        "normalized_skill": skill.casefold(),
+        "importance": "required",
+        "description": description,
+        "classification": "full",
+        "evidence": resume.splitlines()[-1],
+        "explanation": "Technology evidence.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), resume, description, "r", "j"
+    )
+    requirement = result.requirements[0]
+    assert requirement.classification == expected, (skill, resume)
+    if expected == "missing":
+        assert requirement.evidence is None
+
+
+@pytest.mark.parametrize(
     ("resume", "expected"),
     [
         ("Professional Experience\nBuilt React 18 services.", "full"),
@@ -1752,7 +1809,7 @@ def test_pilot_analysis_endpoint_uses_all_uploaded_chunks_and_verified_evidence(
                 "requirements": [python, aws], "resume_recommendations": [], "skills_to_develop": [],
             }), stop_reason="end_turn")
 
-    monkeypatch.setattr(api, "provider", PilotProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", PilotProvider())
     source = (
         "Skills\nPython\n\nProfessional Experience\nNorthstar Systems - Backend Engineer, 2022-2024: "
         "Built and maintained production services using Python and FastAPI on AWS. "
@@ -1872,11 +1929,11 @@ def test_endpoint_sanitizes_provider_and_output_errors(monkeypatch: pytest.Monke
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             raise ProviderError("secret provider details")
 
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
     result = client.post(f"/api/analysis/{job}", params={"resume_id": resume})
     assert result.status_code == 502 and result.json()["detail"] == "Analysis provider failed."
     assert "secret" not in result.text
-    monkeypatch.setattr(api, "provider", StubProvider("private malformed output"))
+    monkeypatch.setitem(api.app.state._state, "provider", StubProvider("private malformed output"))
     result = client.post(f"/api/analysis/{job}", params={"resume_id": resume})
     assert result.status_code == 502 and result.json()["detail"] == "Analysis provider returned invalid output."
     assert "private" not in result.text
@@ -1891,7 +1948,7 @@ def test_endpoint_uses_bedrock_adapter_and_later_resume_chunks_offline(
         _env_file=None, aws_region="ap-southeast-2",
         bedrock_model_id="amazon.nova-lite-v1:0",
     )
-    monkeypatch.setattr(api, "provider", BedrockProvider(settings))
+    monkeypatch.setitem(api.app.state._state, "provider", BedrockProvider(settings))
     data = response()
     data["requirements"] = [item("Python", "required", "full", "Built Python services")]
     bedrock = Mock()
@@ -1928,7 +1985,7 @@ def test_endpoint_reports_bedrock_token_limit_without_exposing_output(
     settings = Settings(
         _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
     )
-    monkeypatch.setattr(api, "provider", BedrockProvider(settings))
+    monkeypatch.setitem(api.app.state._state, "provider", BedrockProvider(settings))
     bedrock = Mock()
     bedrock.converse.return_value = {
         "output": {"message": {"content": [{"text": '{"requirements":["SECRET'}]}},
@@ -1959,7 +2016,7 @@ def test_endpoint_accepts_complete_analysis_larger_than_previous_token_cap(
     settings = Settings(
         _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
     )
-    monkeypatch.setattr(api, "provider", BedrockProvider(settings))
+    monkeypatch.setitem(api.app.state._state, "provider", BedrockProvider(settings))
     data = response()
     data["requirements"] = []
     for index in range(60):
@@ -2008,7 +2065,7 @@ def test_schema_diagnostics_do_not_log_untrusted_field_names(
     data = response()
     data["SECRET_TOP_LEVEL"] = "value"
     data["requirements"][0]["SECRET_NESTED"] = "value"
-    monkeypatch.setattr(api, "provider", StubProvider(json.dumps(data)))
+    monkeypatch.setitem(api.app.state._state, "provider", StubProvider(json.dumps(data)))
     client = loopback_client
     resume = client.post("/api/documents/resume", files={"file": ("r.txt", b"Python")}).json()["id"]
     job = client.post("/api/documents/jobs", files={"file": ("j.txt", b"Python")}).json()["id"]

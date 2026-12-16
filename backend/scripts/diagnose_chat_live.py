@@ -132,7 +132,6 @@ def main() -> None:
     owner = f"chat-diagnostic-{uuid4()}"
     headers = {"X-Development-User": owner}
     ledger = Ledger(REQUEST_CEILING)
-    provider = BedrockProvider(settings)
     captured: dict[str, Any] = {}
     original_generate = BedrockProvider.generate
     original_answer = ChatService.answer
@@ -163,9 +162,7 @@ def main() -> None:
     setattr(BedrockProvider, "generate", recording_generate)
     setattr(ChatService, "answer", recording_answer)
     original_settings = api.settings
-    original_provider = api.provider
     api.settings = settings
-    api.provider = provider
     engine = create_database_engine(settings.database_url)
     report: dict[str, Any] = {"questions": {}, "ledger": ledger.entries}
     try:
@@ -270,7 +267,6 @@ def main() -> None:
             setattr(BedrockProvider, "generate", original_generate)
             setattr(ChatService, "answer", original_answer)
             api.settings = original_settings
-            api.provider = original_provider
 
     report["requests"] = len(ledger.entries)
     report["request_ceiling"] = REQUEST_CEILING

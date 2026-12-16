@@ -481,7 +481,7 @@ def test_end_to_end_authenticated_workflow_enforces_ownership(
     )
     active = verifier([jwk])
     monkeypatch.setattr(api, "settings", configured)
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     monkeypatch.setattr(api, "build_oidc_verifier", lambda _settings: active)
     monkeypatch.setattr(identity, "get_settings", lambda: configured)
     application = api.create_app()

@@ -49,7 +49,7 @@ def test_rate_limited_upload_returns_429_without_processing(
             {"_env_file": None, "rate_limit_per_minute": 1}
         ),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     application = api.create_app()
 
     async def loopback(scope, receive, send):

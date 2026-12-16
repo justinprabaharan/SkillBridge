@@ -48,6 +48,12 @@ Open `http://127.0.0.1:5173`, then:
 
 Docker Compose files exist for a local stack and a production-like stack, but `X-Development-User` is accepted only from a direct loopback peer. Through the Caddy browser path, use OIDC or expect `403` on owner-scoped calls; this fail-closed behavior was not weakened for Docker. See [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md).
 
+### Recorded live demo (historical evidence)
+
+The default Docker path runs the mock provider, and the bounded Docker development-identity path cannot safely use `X-Development-User` through Caddy because the browser request does not come from a direct loopback peer. That restriction is intentional and was not weakened for review. To see the real Amazon Bedrock flow, use the optional read-only Bedrock overlay with your own AWS profile and OIDC configuration as described in [docs/DOCKER_DEPLOYMENT.md](docs/DOCKER_DEPLOYMENT.md).
+
+A recorded browser demonstration of the real live path is kept in [docs/evidence/live-demo/](docs/evidence/live-demo/README.md): screenshots, logs, and the synthetic-data transcript captured on 2026-12-14 with live Amazon Bedrock analysis and embeddings on the non-Docker development setup. This is historical evidence of the real flow, not a mock run and not re-run for this submission.
+
 ### Validation
 
 Run backend commands from `backend` and frontend commands from `frontend`:

@@ -130,22 +130,17 @@ def test_pilot_environment_restores_state_after_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_settings = api.settings
-    original_provider = api.provider
     fake_generate, fake_embed, embedding_calls, generation_calls = (
         install_fake_provider_methods(monkeypatch)
     )
     ledger = RequestLedger(5)
     pilot_settings = object()
-    pilot_provider = object()
-
-    with pilot_environment(ledger, pilot_settings, pilot_provider):  # type: ignore[arg-type]
+    with pilot_environment(ledger, pilot_settings):  # type: ignore[arg-type]
         assert api.settings is pilot_settings
-        assert api.provider is pilot_provider
         call_fake_providers()
         assert len(ledger.entries) == 2
 
     assert api.settings is original_settings
-    assert api.provider is original_provider
     assert BedrockProvider.generate is fake_generate
     assert TitanTextEmbeddingsV2Provider.embed is fake_embed
     assert embedding_calls == ["chunk text"]
@@ -156,19 +151,13 @@ def test_pilot_environment_restores_state_after_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_settings = api.settings
-    original_provider = api.provider
     fake_generate, fake_embed, _, _ = install_fake_provider_methods(monkeypatch)
 
     with pytest.raises(RuntimeError, match="synthetic pilot failure"):
-        with pilot_environment(
-            RequestLedger(5),
-            object(),  # type: ignore[arg-type]
-            object(),  # type: ignore[arg-type]
-        ):
+        with pilot_environment(RequestLedger(5), object()):  # type: ignore[arg-type]
             raise RuntimeError("synthetic pilot failure")
 
     assert api.settings is original_settings
-    assert api.provider is original_provider
     assert BedrockProvider.generate is fake_generate
     assert TitanTextEmbeddingsV2Provider.embed is fake_embed
 
@@ -177,7 +166,6 @@ def test_pilot_environment_restores_state_after_setup_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_settings = api.settings
-    original_provider = api.provider
     fake_generate, fake_embed, _, _ = install_fake_provider_methods(monkeypatch)
 
     def partial_generate(
@@ -199,15 +187,10 @@ def test_pilot_environment_restores_state_after_setup_failure(
     monkeypatch.setattr("scripts.run_rag_pilot.install_ledger", broken_install)
 
     with pytest.raises(RuntimeError, match="synthetic setup failure"):
-        with pilot_environment(
-            RequestLedger(5),
-            object(),  # type: ignore[arg-type]
-            object(),  # type: ignore[arg-type]
-        ):
+        with pilot_environment(RequestLedger(5), object()):  # type: ignore[arg-type]
             pass
 
     assert api.settings is original_settings
-    assert api.provider is original_provider
     assert BedrockProvider.generate is fake_generate
     assert TitanTextEmbeddingsV2Provider.embed is fake_embed
 
@@ -219,9 +202,9 @@ def test_consecutive_pilot_runs_do_not_stack_ledger_wrappers(
     first_ledger = RequestLedger(5)
     second_ledger = RequestLedger(5)
 
-    with pilot_environment(first_ledger, object(), object()):  # type: ignore[arg-type]
+    with pilot_environment(first_ledger, object()):  # type: ignore[arg-type]
         BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
-    with pilot_environment(second_ledger, object(), object()):  # type: ignore[arg-type]
+    with pilot_environment(second_ledger, object()):  # type: ignore[arg-type]
         BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
 
     assert len(first_ledger.entries) == 1
@@ -235,7 +218,7 @@ def test_provider_calls_after_pilot_are_not_recorded_in_pilot_ledger(
     install_fake_provider_methods(monkeypatch)
     ledger = RequestLedger(5)
 
-    with pilot_environment(ledger, object(), object()):  # type: ignore[arg-type]
+    with pilot_environment(ledger, object()):  # type: ignore[arg-type]
         BedrockProvider.generate(SimpleNamespace(model_id="model"), "system", "user")
     assert len(ledger.entries) == 1
 

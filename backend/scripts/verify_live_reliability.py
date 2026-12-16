@@ -162,7 +162,6 @@ def main() -> None:
 
     settings = build_settings()
     ledger = Ledger(REQUEST_CEILING)
-    provider = BedrockProvider(settings)
     original_generate = BedrockProvider.generate
     original_answer = ChatService.answer
     records: list[dict[str, Any]] = []
@@ -206,9 +205,7 @@ def main() -> None:
     setattr(BedrockProvider, "generate", counted_generate)
     setattr(ChatService, "answer", recording_answer)
     original_settings = api.settings
-    original_provider = api.provider
     api.settings = settings
-    api.provider = provider
     engine = create_database_engine(settings.database_url)
     report: dict[str, Any] = {"scenarios": {}, "ledger": ledger.entries}
     current_scenario = ""
@@ -344,7 +341,6 @@ def main() -> None:
         setattr(BedrockProvider, "generate", original_generate)
         setattr(ChatService, "answer", original_answer)
         api.settings = original_settings
-        api.provider = original_provider
 
     chat_generations = [
         entry

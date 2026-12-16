@@ -14,7 +14,7 @@ short sentence; omit filler and unsupported suggestions.
 
 Only assess named skills or requirements that appear explicitly in the selected job
 description. Use concise technology names for skills (for example AWS, Python, React),
-not job-description phrases such as "AWS cloud experience"; preserve distinct requirements
+not job-description phrases such as "AWS cloud experience" or "Azure cloud experience"; preserve distinct requirements
 and check every technology in a combined requirement. Classify each requirement as full when the cited resume passage directly
 demonstrates it, partial when evidence is limited or only listed, and missing when
 there is no supporting resume evidence. Use each chunk's filename, page, and section

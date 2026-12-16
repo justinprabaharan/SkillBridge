@@ -111,7 +111,7 @@ def postgres_api_client(
     overrides = api.app.dependency_overrides.copy()
     overrides[api.get_catalog] = lambda: PostgreSQLDocumentCatalog(postgres_engine)
     monkeypatch.setattr(api.app, "dependency_overrides", overrides)
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     yield loopback_client
 
 
@@ -304,7 +304,7 @@ def test_analysis_state_survives_restart_and_serves_chat(
             }
         ),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     owner_id = f"integration-restart-{uuid4()}"
     headers = {"X-Development-User": owner_id}
     first_app = api.create_app()

@@ -184,22 +184,18 @@ def install_ledger(
 def pilot_environment(
     ledger: RequestLedger,
     settings: Settings,
-    provider: BedrockProvider,
 ) -> Iterator[None]:
     """Temporarily replace shared pilot state and restore it on every exit."""
     original_settings = api.settings
-    original_provider = api.provider
     original_generate = BedrockProvider.generate
     original_embed = TitanTextEmbeddingsV2Provider.embed
     try:
         api.settings = settings
-        api.provider = provider
         install_ledger(ledger, generate=original_generate, embed=original_embed)
         yield
     finally:
         setattr(BedrockProvider, "generate", original_generate)
         setattr(TitanTextEmbeddingsV2Provider, "embed", original_embed)
-        api.provider = original_provider
         api.settings = original_settings
 
 
@@ -281,9 +277,8 @@ def build_settings() -> Settings:
 def run(ledger: RequestLedger, settings: Settings) -> dict[str, Any]:
     owner = f"rag-pilot-{uuid4()}"
     headers = {"X-Development-User": owner}
-    provider = BedrockProvider(settings)
     results: dict[str, Any] = {"questions": {}}
-    with pilot_environment(ledger, settings, provider):
+    with pilot_environment(ledger, settings):
         engine = create_database_engine(settings.database_url)
         try:
             application = api.create_app()

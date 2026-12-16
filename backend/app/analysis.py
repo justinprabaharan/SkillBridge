@@ -130,7 +130,10 @@ _EXPERIENCE_DURATION_PATTERNS = (
         re.IGNORECASE,
     ),
 )
-_CLOUD_PROVIDER_ALIASES: dict[str, tuple[str, ...]] = {
+# Named technology families and their named sub-services.  The matching rule below
+# is generic: any named technology required by the job must be named in the resume
+# evidence, either directly or through a named sub-service listed for its family.
+_TECHNOLOGY_SERVICE_ALIASES: dict[str, tuple[str, ...]] = {
     "aws": (
         "amazon web services", "aws", "amazon bedrock", "amazon s3",
         "aws lambda", "s3", "ec2", "rds", "dynamodb",
@@ -280,6 +283,105 @@ def select_evidence_excerpt(text: str, start: int, end: int) -> str:
 
 def _technology_name(requirement: RequirementAssessment) -> str:
     return requirement.normalized_skill.split()[0].strip(".,:;()[]")
+
+
+# Words that describe a category, a requirement phrasing, or a generic action rather
+# than a named technology.  Anything else in a requirement is treated as a specific
+# named technology whose name (or named sub-service) must appear in the evidence.
+_GENERIC_REQUIREMENT_TERMS = frozenset({
+    "a", "an", "the", "and", "or", "of", "in", "on", "to", "at", "from",
+    "with", "for", "via", "per", "as", "is", "are", "be", "must", "have",
+    "has", "you", "will", "etc", "around", "across", "within", "such",
+    "including", "include", "includes", "plus", "later", "above", "higher",
+    "minimum", "least", "level", "based", "well", "or", "nor", "but",
+    "cloud", "database", "databases", "db", "backend", "frontend", "web",
+    "mobile", "data", "software", "platform", "platforms", "infrastructure",
+    "security", "networking", "devops", "api", "apis", "service", "services",
+    "system", "systems", "application", "applications", "programming",
+    "language", "languages", "framework", "frameworks", "tool", "tools",
+    "technology", "technologies", "engineering", "development", "experience",
+    "skill", "skills", "knowledge", "proficiency", "familiarity", "exposure",
+    "background", "work", "working", "professional", "production", "hands-on",
+    "strong", "solid", "extensive", "prior", "previous", "relevant", "related",
+    "demonstrated", "practical", "applied", "commercial", "industry", "full-time",
+    "candidate", "role", "job", "jobs", "position", "requirements", "required",
+    "requires", "preferred", "ability", "abilities", "understanding", "concepts",
+    "concept", "practices", "practice", "principles", "architecture", "design",
+    "delivery", "build", "building", "maintain", "maintaining", "develop",
+    "developing", "designing", "implement", "implementing", "operate", "operating",
+    "deploy", "deploying", "create", "creating", "support", "supporting", "test",
+    "testing", "write", "writing", "use", "using", "learn", "learning", "research",
+    "researching", "analysis", "analyzing", "operations", "senior", "junior",
+    "lead", "leading", "deliver", "delivering", "integrate", "integrating",
+    "configure", "configuring", "automate", "automating", "monitor", "monitoring",
+    "provision", "provisioning", "orchestrate", "orchestrating", "process",
+    "processing", "stream", "streaming", "launch", "launching", "migrate",
+    "migrating", "administer", "administering", "optimize", "optimizing", "manage",
+    "managing", "run", "running", "runs", "expose", "exposing", "send", "sending",
+    "year", "years", "month", "months", "week", "weeks", "day", "days",
+    "nice", "good", "great", "excellent", "advanced", "basic", "intermediate",
+    "expert", "deep", "familiar", "comfortable", "proficient", "experienced",
+    "skilled", "versatile", "modern", "scalable", "reliable", "distributed",
+    "cloud-native", "high-quality", "end-to-end", "cross-functional", "fast-paced",
+    "agile", "team", "teams", "environment", "environments", "solution",
+    "solutions", "product", "products", "customer", "customers", "business",
+    "users", "user", "world-class", "large-scale", "mission-critical", "degree",
+    "equivalent", "similar", "other", "any", "some", "all", "new", "existing",
+    "cache", "caching", "storage", "message", "queue", "search", "auth",
+    "authentication", "logging", "monitoring", "container", "containers",
+    "server", "servers", "client", "clients", "network", "compute",
+    "deployment", "pipeline",
+})
+_REQUIREMENT_TOKEN_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9+#.-]*")
+
+
+def _compound_technology_terms(requirement: RequirementAssessment) -> set[str]:
+    """Return named technology terms stated by a requirement.
+
+    The rule is generic: it does not key off any particular vendor.  Compound
+    requirements contribute every term, and skill/description text contributes
+    any token that is not a generic category or requirement phrase.
+    """
+    terms: set[str] = set()
+    compound = _compound_requirement(requirement)
+    if compound is not None:
+        terms.update(compound.terms)
+    technology = _technology_name(requirement)
+    if technology:
+        terms.add(technology)
+    for source in (
+        requirement.skill,
+        requirement.normalized_skill,
+        requirement.description,
+    ):
+        for match in _REQUIREMENT_TOKEN_PATTERN.finditer(source):
+            terms.add(match.group().strip(".,:;()[]"))
+    return {
+        term
+        for term in terms
+        if term
+        and term.casefold() not in _GENERIC_REQUIREMENT_TERMS
+        and not term.isdigit()
+    }
+
+
+def _technology_family_aliases(term: str) -> tuple[str, ...]:
+    folded = term.casefold()
+    aliases: list[str] = []
+    for family_aliases in _TECHNOLOGY_SERVICE_ALIASES.values():
+        if any(alias.casefold() == folded for alias in family_aliases):
+            aliases.extend(family_aliases)
+    return tuple(aliases)
+
+
+def _named_technology_mention(terms: set[str], text: str) -> tuple[int, int] | None:
+    for term in terms:
+        for candidate in (term, *_technology_family_aliases(term)):
+            pattern = rf"(?<![A-Za-z0-9]){re.escape(candidate)}(?![A-Za-z0-9])"
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                if not _is_negated_mention(text, *match.span()):
+                    return match.span()
+    return None
 
 
 def _is_calendar_year(number: int) -> bool:
@@ -577,7 +679,7 @@ class _CompoundRule:
 
 def _provider_mentions(text: str) -> list[tuple[str, int, int]]:
     mentions: list[tuple[str, int, int]] = []
-    for provider, aliases in _CLOUD_PROVIDER_ALIASES.items():
+    for provider, aliases in _TECHNOLOGY_SERVICE_ALIASES.items():
         pattern = "|".join(
             re.escape(alias) for alias in sorted(aliases, key=len, reverse=True)
         )
@@ -650,7 +752,7 @@ def _provider_requirement_key(requirement: RequirementAssessment) -> str | None:
 def _provider_span(provider: str, text: str) -> tuple[int, int] | None:
     pattern = "|".join(
         re.escape(alias)
-        for alias in sorted(_CLOUD_PROVIDER_ALIASES[provider], key=len, reverse=True)
+        for alias in sorted(_TECHNOLOGY_SERVICE_ALIASES[provider], key=len, reverse=True)
     )
     for match in re.finditer(
         rf"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9])",
@@ -826,10 +928,6 @@ def _source_metadata(chunk: Chunk, filename: str | None = None) -> EvidenceSourc
     )
 
 
-def _is_aws_requirement(requirement: RequirementAssessment) -> bool:
-    return _provider_requirement_key(requirement) == "aws"
-
-
 def _refine_classification(
     requirement: RequirementAssessment,
     evidence: str,
@@ -849,6 +947,13 @@ def _refine_classification(
     technology_terms = (
         set(compound_rule.terms) if compound_rule is not None else {technology}
     )
+    named_technology_terms = _compound_technology_terms(requirement)
+    named_technology_missing = (
+        bool(named_technology_terms)
+        and _named_technology_mention(named_technology_terms, evidence) is None
+    )
+    if named_technology_missing:
+        classification = "missing"
     required_version = _required_version(requirement_text, technology)
     evidence_versions = _version_numbers(evidence, technology)
     required_experience_years = _required_experience_years(requirement_text)

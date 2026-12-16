@@ -104,7 +104,7 @@ def test_api_returns_429_with_retry_after_from_shared_store(
             redis_timeout_seconds=2,
         ),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     application = api.create_app()
     owner = f"redis-owner-{uuid4()}"
 
@@ -182,7 +182,7 @@ def test_api_returns_503_when_shared_limiter_is_unavailable(
             redis_timeout_seconds=0.2,
         ),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     application = api.create_app()
 
     with loopback_client(application) as client:

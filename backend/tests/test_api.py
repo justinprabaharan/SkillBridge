@@ -551,7 +551,7 @@ def mock_analysis(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, owner: str, resume_id: object, job_id: object,
 ) -> dict:
     with monkeypatch.context() as context:
-        context.setattr(api, "provider", MockProvider())
+        context.setitem(api.app.state._state, "provider", MockProvider())
         response = client.post(
             f"/api/analysis/{job_id}",
             headers={"X-Development-User": owner},
@@ -584,7 +584,7 @@ def test_list_analysis_retrieval_and_deletion_are_owner_scoped(
                 "resume_recommendations": [], "skills_to_develop": [],
             }), stop_reason="end_turn")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     resume_one = upload(
         client,
         "/api/documents/resume",
@@ -768,7 +768,7 @@ def test_malformed_docx_archive_with_document_entries_is_rejected(client: TestCl
 
 
 def analyze_with_provider(client: TestClient, monkeypatch: pytest.MonkeyPatch, provider: object):
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
     resume = upload(client, "/api/documents/resume", "owner", "Python engineer")
     job = upload(client, "/api/documents/jobs", "owner", "Python developer")
     return client.post(
@@ -844,7 +844,7 @@ def test_generic_analysis_value_error_does_not_log_message(
 def test_mock_two_job_workflow_is_scoped_and_honest(
     client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     def no_aws(*args: object, **kwargs: object) -> None:
         pytest.fail("Mock workflow must not create an AWS client.")
     monkeypatch.setattr("app.providers.boto3.client", no_aws)
@@ -909,7 +909,7 @@ def test_chat_sends_only_selected_owned_documents_to_provider(
     headers = {"X-Development-User": "owner"}
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
     second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     for job, analysis in ((first, first_analysis), (second, second_analysis), (first, first_analysis)):
         response = client.post("/api/chat", headers=headers, json={
             "resume_id": resume["id"], "job_id": job["id"], "question": "Interview preparation?",
@@ -972,7 +972,7 @@ def test_chat_retrieves_bounded_selected_evidence_and_returns_matching_reference
     upload(client, "/api/documents/jobs", "owner", "Python OTHER_JOB_SECRET")
     upload(client, "/api/documents/resume", "other", "Python OTHER_USER_SECRET")
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis,
     })
@@ -1030,7 +1030,7 @@ def test_chat_refuses_implicit_job_switch_and_uses_explicitly_selected_job(
     resume = upload(client, "/api/documents/resume", "owner", "Python developer")
     first = upload(client, "/api/documents/jobs", "owner", "Python APIs required")
     second = upload(client, "/api/documents/jobs", "owner", "Terraform deployment required")
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     headers = {"X-Development-User": "owner"}
     first_analysis_response = client.post(
         f"/api/analysis/{first['id']}", headers=headers, params={"resume_id": resume["id"]},
@@ -1077,7 +1077,7 @@ def test_chat_without_lexical_evidence_says_so_without_calling_provider(
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("No-evidence chat must not call the provider.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": job["id"], "question": "Kubernetes", "analysis": analysis,
     })
@@ -1118,7 +1118,7 @@ def test_chat_job_absence_uses_complete_selected_job_and_isolates_other_job(
     first = upload(client, "/api/documents/jobs", "owner", "Requirements\n- Angular 16\n- Kubernetes")
     second = upload(client, "/api/documents/jobs", "owner", "Requirements\n- Docker\n- Python APIs")
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": second["id"],
@@ -1189,7 +1189,7 @@ def test_chat_candidate_and_comparison_questions_use_independent_sources(
     resume = upload(client, "/api/documents/resume", "owner", "Built Angular dashboards.")
     job = upload(client, "/api/documents/jobs", "owner", "Requirements\n- Docker\n- Python APIs")
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     headers = {"X-Development-User": "owner"}
 
     candidate = client.post("/api/chat", headers=headers, json={
@@ -1225,7 +1225,7 @@ def test_chat_candidate_question_without_evidence_abstains_without_provider(
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("A candidate question with no resume evidence must abstain.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": job["id"],
         "question": "Does the candidate have quantum chemistry experience?",
@@ -1260,7 +1260,7 @@ def test_chat_passes_job_only_evidence_to_bedrock_adapter_offline(
             }
 
     monkeypatch.setattr("app.providers.boto3.client", lambda *args, **kwargs: BedrockClient())
-    monkeypatch.setattr(api, "provider", BedrockProvider(Settings(
+    monkeypatch.setitem(api.app.state._state, "provider", BedrockProvider(Settings(
         _env_file=None, aws_region="example-region", bedrock_model_id="example-model",
     )))
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
@@ -1296,7 +1296,7 @@ def test_replacement_during_chat_rejects_stale_retrieval(
                 stop_reason="end_turn",
             )
 
-    monkeypatch.setattr(api, "provider", BlockingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", BlockingProvider())
     payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Python", "analysis": analysis}
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = executor.submit(client.post, "/api/chat", headers={"X-Development-User": "owner"}, json=payload)
@@ -1325,7 +1325,7 @@ def test_chat_rejects_missing_mismatched_forged_and_deleted_analysis(
             calls.append(user_prompt)
             return GenerationResult("Answer", stop_reason="end_turn")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     headers = {"X-Development-User": "owner"}
     payload = {"resume_id": resume["id"], "job_id": first["id"], "question": "Test"}
 
@@ -1363,7 +1363,7 @@ def test_chat_rejects_superseded_analysis(
     updated = api.AnalysisResponse.model_validate({
         **old, "resume_recommendations": ["Review the resume."],
     })
-    monkeypatch.setattr(api, "provider", object())
+    monkeypatch.setitem(api.app.state._state, "provider", object())
     monkeypatch.setattr(api, "analyze_documents", lambda *args, **kwargs: updated)
     headers = {"X-Development-User": "owner"}
     response = client.post(
@@ -1410,7 +1410,7 @@ def test_replacing_resume_invalidates_only_its_owned_workflows(
         item["id"] for item in client.get("/api/documents", headers={"X-Development-User": "owner"}).json()
     }
     assert {resume["id"], replacement["id"]}.issubset(owner_document_ids)
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     headers = {"X-Development-User": "owner"}
     old_chat = client.post("/api/chat", headers=headers, json={
         "resume_id": resume["id"], "job_id": job["id"], "question": "Test", "analysis": old_analysis,
@@ -1451,7 +1451,7 @@ def test_replacing_job_invalidates_only_its_affected_workflow(
         ).json()
     }
     assert {job["id"], replacement["id"]}.issubset(owner_document_ids)
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     headers = {"X-Development-User": "owner"}
     assert client.post("/api/chat", headers=headers, json={
         "resume_id": resume["id"], "job_id": job["id"],
@@ -1486,7 +1486,7 @@ def test_failed_replacement_upload_preserves_existing_analysis(
     job = upload(client, "/api/documents/jobs", "owner", "Python role")
     replaced = resume if document_type == "resume" else job
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     # The malformed replacement must fail before its associated analysis is invalidated.
     response = client.post(
         endpoint,
@@ -1526,7 +1526,7 @@ def test_document_invalidation_during_analysis_rejects_stale_result(
                 "resume_recommendations": [], "skills_to_develop": [],
             }), stop_reason="end_turn")
 
-    monkeypatch.setattr(api, "provider", BlockingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", BlockingProvider())
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = executor.submit(
             client.post, f"/api/analysis/{job['id']}",
@@ -1555,7 +1555,7 @@ def test_generation_id_rejects_replay_even_with_identical_content(
     job = upload(client, "/api/documents/jobs", "owner", "Python role")
     old = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
     upload(client, "/api/documents/resume", "owner", "Replacement", replaces_document_id=resume["id"])
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Test"}
     headers = {"X-Development-User": "owner"}
     assert client.post("/api/chat", headers=headers, json={**payload, "analysis": old}).status_code == 409
@@ -1608,7 +1608,7 @@ def test_ai_analysis_uses_each_selected_job_and_resume_evidence(
                 }],
             }), stop_reason="end_turn")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     resume = upload(client, "/api/documents/resume", "owner", "Built Python APIs.")
     first = upload(client, "/api/documents/jobs", "owner", "Python APIs required")
     second = upload(client, "/api/documents/jobs", "owner", "Kubernetes required")
@@ -1650,7 +1650,7 @@ def test_chat_provider_errors_and_incomplete_output_are_safe(
             calls.append(user_prompt)
             raise ProviderError("Request timed out. private-resume-content")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     payload = {"resume_id": resume["id"], "job_id": job["id"], "question": "Interview?", "analysis": analysis}
     headers = {"X-Development-User": "owner"}
     response = client.post("/api/chat", headers=headers, json=payload)
@@ -1663,7 +1663,7 @@ def test_chat_provider_errors_and_incomplete_output_are_safe(
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             return GenerationResult("incomplete", stop_reason="max_tokens")
 
-    monkeypatch.setattr(api, "provider", IncompleteProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", IncompleteProvider())
     assert client.post("/api/chat", headers=headers, json=payload).status_code == 502
 
 
@@ -1695,7 +1695,7 @@ def test_chat_accepts_only_successful_stop_reasons(
     resume = upload(client, "/api/documents/resume", "owner", "Python")
     job = upload(client, "/api/documents/jobs", "owner", "Python")
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     response = client.post(
         "/api/chat", headers={"X-Development-User": "owner"},
         json={"resume_id": resume["id"], "job_id": job["id"], "question": "What skills?", "analysis": analysis},
@@ -1737,7 +1737,7 @@ def test_chat_rejects_tool_use_or_unexpected_content_blocks(
     resume = upload(client, "/api/documents/resume", "owner", "Python")
     job = upload(client, "/api/documents/jobs", "owner", "Python")
     analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     response = client.post(
         "/api/chat",
         headers={"X-Development-User": "owner"},
@@ -1849,7 +1849,7 @@ def test_hybrid_chat_sends_vector_evidence_and_reports_retrieval_summary(
                 structured_chat_output(user_prompt), stop_reason="end_turn"
             )
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     resume, response = hybrid_chat(client, monkeypatch, "cloud infrastructure")
 
     assert response.status_code == 200
@@ -1884,7 +1884,7 @@ def test_hybrid_chat_retrieves_semantic_resume_evidence_for_candidate_question(
                 structured_chat_output(user_prompt), stop_reason="end_turn"
             )
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     resume, response = hybrid_chat(client, monkeypatch, question)
 
     assert response.status_code == 200
@@ -1915,7 +1915,7 @@ def test_hybrid_chat_keyword_cloud_question_still_returns_resume_evidence(
                 structured_chat_output(user_prompt), stop_reason="end_turn"
             )
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     resume, response = hybrid_chat(
         client, monkeypatch, "Which cloud services are named in the resume?"
     )
@@ -1937,7 +1937,7 @@ def test_hybrid_chat_abstains_on_weak_vector_only_candidates_without_provider_ca
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("Weak vector-only results must not reach the provider.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     _, response = hybrid_chat(client, monkeypatch, "quantum chemistry")
 
     assert response.status_code == 200
@@ -1959,7 +1959,7 @@ def test_hybrid_chat_final_summary_discards_stale_relevant_status(
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("Focus-filtered empty evidence must not reach the provider.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     _, response = hybrid_chat(
         client,
         monkeypatch,
@@ -1993,7 +1993,7 @@ def test_hybrid_chat_summary_reflects_evidence_added_by_focus_augmentation(
                 structured_chat_output(user_prompt), stop_reason="end_turn"
             )
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     _, response = hybrid_chat(
         client,
         monkeypatch,
@@ -2020,7 +2020,7 @@ def test_hybrid_chat_without_evidence_answers_insufficient_without_calling_provi
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("Insufficient evidence must not reach the provider.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     _, response = hybrid_chat(client, monkeypatch, "Kubernetes")
 
     assert response.status_code == 200
@@ -2052,7 +2052,7 @@ def test_hybrid_chat_returns_503_when_query_embedding_fails(
         def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
             pytest.fail("Chat must not call the provider without retrieval.")
 
-    monkeypatch.setattr(api, "provider", Provider())
+    monkeypatch.setitem(api.app.state._state, "provider", Provider())
     _, response = hybrid_chat(client, monkeypatch, "cloud infrastructure")
 
     assert response.status_code == 503
@@ -2163,7 +2163,7 @@ def demo_file_content(name: str) -> bytes:
 def test_t0_synthetic_demo_journey_uses_only_mock_lexical_data(
     client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
 
     def no_aws(*args: object, **kwargs: object) -> None:
         pytest.fail("The T0 synthetic journey must not create an AWS client.")
@@ -2395,7 +2395,7 @@ def test_chat_explicit_job_reference_answers_against_target_job_end_to_end(
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
     second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
     provider = GroundedChatProvider("Compared against the requested job.")
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
     headers = {"X-Development-User": "owner"}
 
     response = client.post("/api/chat", headers=headers, json={
@@ -2452,7 +2452,7 @@ def test_chat_third_job_reference_resolves_by_displayed_order(
     for job in (second, third):
         mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
     provider = GroundedChatProvider("Third job answer.")
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": first["id"],
@@ -2474,7 +2474,7 @@ def test_chat_explicit_reference_guides_when_target_job_has_not_been_analyzed(
     first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
     upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": first["id"],
@@ -2497,7 +2497,7 @@ def test_chat_ambiguous_multiple_job_references_returns_selection_guidance(
     second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
     mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": first["id"],
@@ -2518,7 +2518,7 @@ def test_chat_reference_to_missing_or_deleted_job_is_actionable(
     first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
     second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
     headers = {"X-Development-User": "owner"}
 
     missing = client.post("/api/chat", headers=headers, json={
@@ -2560,7 +2560,7 @@ def test_chat_explicit_job_reference_is_owner_scoped(
     other_resume = upload(client, "/api/documents/resume", "other", "Built Python services.")
     other_job = upload_named(client, "/api/documents/jobs", "other", "other-first.txt", "Python role.")
     other_analysis = mock_analysis(client, monkeypatch, "other", other_resume["id"], other_job["id"])
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
 
     other_chat = client.post("/api/chat", headers={"X-Development-User": "other"}, json={
         "resume_id": other_resume["id"], "job_id": other_job["id"],
@@ -2589,7 +2589,7 @@ def test_chat_reference_to_stale_target_analysis_returns_conflict(
     second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
     first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
     mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
-    monkeypatch.setattr(api, "provider", FailingProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", FailingProvider())
     api.app.state.runtime.document_versions[second["id"]] += 1
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
@@ -2618,7 +2618,7 @@ def test_chat_rejects_target_job_change_during_targeted_chat(
             second["id"], api.app.state.runtime.document_versions[second["id"]] + 1
         ),
     )
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": first["id"],
@@ -2641,7 +2641,7 @@ def test_chat_without_reference_uses_currently_selected_job_and_analysis(
     mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
     second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
     provider = GroundedChatProvider("Selected job answer.")
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
     headers = {"X-Development-User": "owner"}
 
     for question in (
@@ -2683,7 +2683,7 @@ def test_chat_second_job_interview_question_does_not_switch_jobs(
         client, monkeypatch, "owner", resume["id"], first["id"]
     )
     provider = GroundedChatProvider("Keep preparing for the selected job.")
-    monkeypatch.setattr(api, "provider", provider)
+    monkeypatch.setitem(api.app.state._state, "provider", provider)
 
     response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
         "resume_id": resume["id"], "job_id": first["id"],

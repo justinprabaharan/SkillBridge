@@ -148,7 +148,7 @@ def test_memory_app_instances_do_not_share_documents_or_analyses(
         "settings",
         Settings.model_validate({"_env_file": None, "document_store": "memory"}),
     )
-    monkeypatch.setattr(api, "provider", MockProvider())
+    monkeypatch.setitem(api.app.state._state, "provider", MockProvider())
     owner_id = "isolated-memory-owner"
     first_app = api.create_app()
     second_app = api.create_app()

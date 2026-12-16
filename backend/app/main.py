@@ -144,7 +144,6 @@ def _log_analysis_output_error(exc: AnalysisOutputError) -> None:
         )
 
 settings = get_settings()
-provider = build_provider(settings)
 
 AnalysisKey = tuple[str, str, str]
 DocumentVersionSnapshot = tuple[str, int]
@@ -209,6 +208,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.rate_limiter = None
     app.state.oidc_verifier = None
     app.state.redis_client = None
+    app.state.provider = None
     install_sensitive_data_filter()
     catalog: DocumentCatalog | None = None
     limiter: RateLimiter | None = None
@@ -246,6 +246,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             app.state.indexer = EmbeddingPersistenceService(
                 embedder, PostgreSQLPersistenceRepository(catalog.engine)
             )
+        app.state.provider = build_provider(settings)
         yield
     finally:
         try:
@@ -266,6 +267,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 "rate_limiter",
                 "oidc_verifier",
                 "redis_client",
+                "provider",
             ):
                 if hasattr(app.state, attribute):
                     delattr(app.state, attribute)
@@ -353,9 +355,8 @@ def rate_limit(category: str):
 enforce_rate_limit = rate_limit("default")
 
 
-def get_provider() -> LLMProvider:
-    # Read the module global at request time so tests can replace ``api.provider``.
-    return provider
+def get_provider(request: Request) -> LLMProvider:
+    return request.app.state.provider
 
 
 def get_chat_service(
@@ -757,6 +758,7 @@ def analyze_job(
     owner_id: str = Depends(get_current_owner_id),
     catalog: DocumentCatalog = Depends(get_catalog),
     state: ApplicationState = Depends(get_application_state),
+    provider: LLMProvider = Depends(get_provider),
 ) -> AnalysisResponse:
     with state.lock:
         job = catalog.get_document(owner_id, job_id)
