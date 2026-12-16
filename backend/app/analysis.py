@@ -67,21 +67,61 @@ _PROMPT_OMITTED_REQUIREMENT_FIELDS = (
     "evidence_type",
     "evidence_source",
 )
-_VERSION_RANGE_PATTERN = re.compile(
-    r"\b(?:v\s*)?(?P<start>\d+)(?:\.\d+)?\s*"
-    r"(?P<separator>[-–—]|to|through|thru)\s*(?:v\s*)?(?P<end>\d+)(?:\.\d+)?\b",
+_DURATION_UNIT_PATTERN = (
+    r"(?:years?|yrs?|months?|mos?|weeks?|wks?|days?|hours?|hrs?|"
+    r"minutes?|mins?|seconds?|secs?)"
+)
+_VERSION_PREFIX = r"\s*(?:(?:version|versions|v\.?)\s*)?"
+_TECH_VERSION_RANGE_PATTERN = re.compile(
+    rf"^{_VERSION_PREFIX}(?P<start>\d+)(?:\.\d+)?\s*"
+    r"(?:[-–—]|to|through|thru)\s*(?:v\.?\s*)?(?P<end>\d+)(?:\.\d+)?\b",
     re.IGNORECASE,
 )
-_VERSION_FLOOR_PATTERN = re.compile(
-    r"\b(?:v\s*)?(?P<version>\d+)(?:\.\d+)?\s*"
-    r"(?:\+|or\s+(?:later|above)|and\s+(?:above|up)|and\s+later)\b",
+_TECH_VERSION_FLOOR_PATTERN = re.compile(
+    rf"^{_VERSION_PREFIX}(?P<version>\d+)(?:\.\d+)?\s*"
+    r"(?:or\s+(?:later|above|higher)|and\s+(?:above|up|later))\b",
     re.IGNORECASE,
 )
-_VERSION_PATTERN = re.compile(r"\b(?:v\s*)?(?P<version>\d+)(?:\.\d+)?\b", re.IGNORECASE)
+_TECH_VERSION_PLUS_PATTERN = re.compile(
+    rf"^{_VERSION_PREFIX}(?P<version>\d+)(?:\.\d+)?\s*\+",
+    re.IGNORECASE,
+)
+_TECH_VERSION_SINGLE_PATTERN = re.compile(
+    rf"^{_VERSION_PREFIX}(?P<version>\d+)(?:\.\d+)?\b",
+    re.IGNORECASE,
+)
+# Any number used as a duration quantity, including hyphenated forms such as
+# "18-month project" or "3-year migration", and dash variants.
+_DURATION_SEPARATOR_PATTERN = r"\s*[-‐‑‒–—−]*\s*"
+_DURATION_QUANTITY_PATTERN = re.compile(
+    rf"\b(?P<number>\d+(?:\.\d+)?)\s*\+?\s*"
+    rf"{_DURATION_SEPARATOR_PATTERN}{_DURATION_UNIT_PATTERN}\b",
+    re.IGNORECASE,
+)
+# Words that turn a following number into a quantity or count, not a version.
+_NON_VERSION_UNIT_NOUNS = frozenset({
+    "microservice", "microservices", "project", "projects", "ticket",
+    "tickets", "engineer", "engineers", "developer", "developers",
+    "person", "people", "user", "users", "customer", "customers",
+    "endpoint", "endpoints", "test", "tests", "sprint", "sprints",
+    "iteration", "iterations", "release", "releases", "deployment",
+    "deployments", "instance", "instances", "container", "containers",
+    "cluster", "clusters", "table", "tables", "pipeline", "pipelines",
+    "workflow", "workflows", "task", "tasks", "employee", "employees",
+})
+_GENERIC_EXPERIENCE_OWNERS = frozenset({
+    "professional", "applied", "practical", "hands-on", "hands", "on",
+    "work", "working", "industry", "commercial", "software", "engineering",
+    "development", "technical", "production", "relevant", "total", "overall",
+    "cumulative", "full-time", "full", "time", "solid", "strong", "extensive",
+    "prior", "previous", "related", "demonstrated", "documented", "combined",
+    "direct", "of", "in", "with", "the", "a", "an", "for", "at", "and",
+    "year", "years", "month", "months",
+})
 _EXPERIENCE_DURATION_PATTERNS = (
     re.compile(
         r"\b(?P<years>\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b"
-        r"(?:(?![.!?]).){0,80}\bexperience\b",
+        r"[^.!?,;]{0,80}?\bexperience\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -90,15 +130,52 @@ _EXPERIENCE_DURATION_PATTERNS = (
         re.IGNORECASE,
     ),
 )
-_AWS_SERVICE_PATTERN = re.compile(
-    r"\b(?:aws|amazon\s+(?:bedrock|s3)|lambda|s3|ec2|rds|iam|cloudwatch)\b",
+_CLOUD_PROVIDER_ALIASES: dict[str, tuple[str, ...]] = {
+    "aws": (
+        "amazon web services", "aws", "amazon bedrock", "amazon s3",
+        "aws lambda", "s3", "ec2", "rds", "dynamodb",
+        "cloudwatch", "iam", "ecs", "eks", "sqs", "sns", "cloudformation",
+        "amazon redshift", "redshift", "aws fargate", "fargate",
+        "amazon api gateway", "api gateway", "aws ses", "amazon ses",
+        "simple email service", "aws step functions", "step functions",
+    ),
+    "azure": (
+        "microsoft azure", "azure", "azure functions", "azure kubernetes service",
+        "azure blob storage", "azure sql", "cosmos db", "azure devops",
+        "event hubs", "service bus", "aks",
+    ),
+    "gcp": (
+        "google cloud platform", "google cloud", "gcp",
+        "google kubernetes engine", "gke", "bigquery", "cloud run",
+        "google cloud functions", "firestore", "pub/sub", "vertex ai",
+    ),
+}
+_GENERIC_COMPOUND_TERMS = frozenset({
+    "build", "maintain", "develop", "development", "design", "implement",
+    "operate", "deploy", "create", "support", "test", "write", "use",
+    "work", "learn", "production", "professional", "strong", "hands-on",
+    "research", "engineering", "analysis", "operations", "systems",
+    "applications", "services", "data", "software", "technical", "senior",
+    "junior", "lead", "role", "job", "candidate",
+})
+_COMPOUND_LIST_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?P<list>[A-Za-z][A-Za-z0-9+#.]*"
+    r"(?:\s*(?:(?:,|/|&|\band\b|\bor\b)\s*)+[A-Za-z][A-Za-z0-9+#.]*)+)"
+    r"(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
-_AWS_NEGATION_PATTERN = re.compile(
-    r"\b(?:non[- ]aws|not aws|without aws)\b", re.IGNORECASE
+_COMPOUND_SEPARATOR_PATTERN = re.compile(
+    r"\s*(?:(?:,|/|&|\band\b|\bor\b)\s*)+",
+    re.IGNORECASE,
 )
 _PERSONAL_CONTEXT_PATTERN = re.compile(
     r"\b(?:personal\s+(?:project|prototype)|side\s+project|prototype|hobby)\b",
+    re.IGNORECASE,
+)
+_NON_APPLICATION_CONTEXT_PATTERN = re.compile(
+    r"\b(?:while\s+learning|familiar(?:ity)?\s+with|"
+    r"theoretical(?:ly)?|exposure\s+to|studied|coursework|tutorial|"
+    r"training|read\s+about)\b",
     re.IGNORECASE,
 )
 _PROFESSIONAL_REQUIREMENT_PATTERN = re.compile(
@@ -115,10 +192,11 @@ _PROFESSIONAL_CLAIM_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _APPLIED_EVIDENCE_PATTERN = re.compile(
-    r"\b(?:built|developed|implemented|created|designed|maintained|led|deployed|"
+    r"\b(?:applied(?!\s+for\b)|built|developed|implemented|created|designed|maintained|led|deployed|"
     r"integrated|used|using|worked|delivered|configured|automated|analyzed|"
     r"supported|engineered|migrated|tested|administered|operated|optimized|"
-    r"managed|wrote|programmed)\b",
+    r"managed|wrote|programmed|ran|run|exposed|sent|orchestrated|provisioned|"
+    r"launched|monitored|streamed|processed)\b",
     re.IGNORECASE,
 )
 _DURATION_CLAIM_PATTERN = re.compile(
@@ -135,9 +213,34 @@ _NEGATION_BEFORE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _NEGATION_AFTER_PATTERN = re.compile(
-    r"^\W*(?:(?:and|or)\s+[\w+#.-]+\s+)*"
+    r"^\s*(?:,\s*[\w+#./-]+(?:\s*,\s*[\w+#./-]+)*"
+    r"(?:\s*,?\s*and\s+[\w+#./-]+)?\s*)?"
+    r"(?:(?:and|or)\s+[\w+#./-]+\s+)?"
     r"(?:(?:is|are|was|were|has|have|had)\s+)?"
     r"(?:not|never|absent|unlisted|undocumented)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_CONTRAST_PATTERN = re.compile(
+    r"\b(?:but|however|yet|although|though|whereas|while)\b",
+    re.IGNORECASE,
+)
+_ENDED_BEFORE_PATTERN = re.compile(
+    r"\b(?:stopped|quit|ceased|finished|ended|retired|deprecated|"
+    r"dropped|abandoned)\b(?:\s+[\w/-]+){0,4}\s*$",
+    re.IGNORECASE,
+)
+_MIGRATED_FROM_PATTERN = re.compile(
+    r"\b(?:migrated|moved|switched|transitioned|rehosted|relocated|exited)\b"
+    r"[^.!?]{0,60}\bfrom\s*$",
+    re.IGNORECASE,
+)
+_MIGRATED_TO_PATTERN = re.compile(
+    r"^\s*(?:workloads?\s+)?to\s+(?:microsoft\s+)?"
+    r"(?:azure|gcp|google\s+cloud|aws|amazon\s+web\s+services)\b",
+    re.IGNORECASE,
+)
+_NOT_ONLY_AFTER_PATTERN = re.compile(
+    r"^\W*(?:(?:is|are|was|were|has|have|had)\s+)?not\s+only\b",
     re.IGNORECASE,
 )
 
@@ -179,43 +282,129 @@ def _technology_name(requirement: RequirementAssessment) -> str:
     return requirement.normalized_skill.split()[0].strip(".,:;()[]")
 
 
+def _is_calendar_year(number: int) -> bool:
+    return 1900 <= number <= 2099
+
+
+def _version_followed_by_duration(after: str, offset: int) -> bool:
+    # Accept hyphenated and dash-separated durations so "React 18-month project",
+    # "React 18–month project" and "React 3-year migration" are durations,
+    # not versions.
+    return bool(
+        re.match(
+            rf"{_DURATION_SEPARATOR_PATTERN}{_DURATION_UNIT_PATTERN}\b",
+            after[offset:],
+            re.IGNORECASE,
+        )
+    )
+
+
+def _plausible_version_number(number: int, after: str, offset: int) -> bool:
+    """Reject numbers that look like dates, durations or unrelated counts."""
+    if _is_calendar_year(number):
+        return False
+    if _version_followed_by_duration(after, offset):
+        return False
+    tail = after[offset:]
+    if re.match(r"\s*[/%:]", tail):
+        return False
+    following_word = re.match(r"\s+([A-Za-z][A-Za-z0-9-]*)", tail)
+    if (
+        following_word is not None
+        and following_word.group(1).casefold() in _NON_VERSION_UNIT_NOUNS
+    ):
+        return False
+    return True
+
+
 def _version_numbers(text: str, technology: str) -> set[int]:
-    matches = list(re.finditer(rf"\b{re.escape(technology)}\b", text, re.IGNORECASE))
+    """Return technology versions directly attached to a technology mention.
+
+    Only numbers adjacent to the technology name (optionally through words such
+    as ``version``) are considered.  This keeps "React services for 18 months",
+    "React services in 2024", and unrelated quantities out of version evidence.
+    """
     versions: set[int] = set()
-    for match in matches:
-        context = text[match.start():match.end() + 80]
-        for version_match in _VERSION_RANGE_PATTERN.finditer(context):
-            versions.update(
-                range(
-                    int(version_match.group("start")),
-                    int(version_match.group("end")) + 1,
-                )
-            )
-        for version_match in _VERSION_FLOOR_PATTERN.finditer(context):
-            versions.add(int(version_match.group("version")))
-        if not versions:
-            following = context[len(technology):]
-            single = _VERSION_PATTERN.search(following)
-            if single:
-                versions.add(int(single.group("version")))
-    return versions
+    for match in re.finditer(rf"\b{re.escape(technology)}\b", text, re.IGNORECASE):
+        after = text[match.end():match.end() + 80]
+        range_match = _TECH_VERSION_RANGE_PATTERN.match(after)
+        if range_match is not None:
+            start = int(range_match.group("start"))
+            end = int(range_match.group("end"))
+            if (
+                not (_is_calendar_year(start) or _is_calendar_year(end))
+                and not _version_followed_by_duration(after, range_match.end())
+            ):
+                versions.update(range(start, end + 1))
+            continue
+        floor_match = _TECH_VERSION_FLOOR_PATTERN.match(after)
+        if floor_match is not None:
+            number = int(floor_match.group("version"))
+            if _plausible_version_number(number, after, floor_match.end()):
+                versions.add(number)
+            continue
+        plus_match = _TECH_VERSION_PLUS_PATTERN.match(after)
+        if plus_match is not None:
+            number = int(plus_match.group("version"))
+            if _plausible_version_number(number, after, plus_match.end()):
+                versions.add(number)
+            continue
+        single_match = _TECH_VERSION_SINGLE_PATTERN.match(after)
+        if single_match is not None:
+            number = int(single_match.group("version"))
+            if _plausible_version_number(number, after, single_match.end()):
+                versions.add(number)
+    # A number used as a duration cannot also be version evidence:
+    # "React 18 for 18 months" does not establish React 18.
+    duration_numbers = {
+        int(float(match.group("number")))
+        for match in _DURATION_QUANTITY_PATTERN.finditer(text)
+    }
+    return versions - duration_numbers
 
 
 def _required_version(text: str, technology: str) -> int | None:
-    versions = _version_numbers(text, technology)
-    floor = re.search(
-        rf"\b{re.escape(technology)}\b[^.\n]{{0,50}}?"
-        r"(?:or\s+later|and\s+(?:above|up)|\+)",
-        text,
-        re.IGNORECASE,
-    )
-    if not floor or not versions:
-        return None
-    return min(versions)
+    """Return an explicit technology-version floor, never an experience duration."""
+    for match in re.finditer(rf"\b{re.escape(technology)}\b", text, re.IGNORECASE):
+        after = text[match.end():match.end() + 80]
+        floor_match = _TECH_VERSION_FLOOR_PATTERN.match(after)
+        if floor_match is not None:
+            if not _version_followed_by_duration(after, floor_match.end()):
+                return int(floor_match.group("version"))
+            continue
+        plus_match = _TECH_VERSION_PLUS_PATTERN.match(after)
+        if plus_match is not None:
+            # "Python 3+ years" is an experience-duration requirement, not a
+            # version floor for Python 3.
+            if _version_followed_by_duration(after, plus_match.end()):
+                continue
+            return int(plus_match.group("version"))
+    return None
 
 
-def _experience_years(text: str) -> float | None:
-    years = _experience_duration_values(text)
+def _experience_years(
+    text: str, technology: str, allowed_terms: set[str] | None = None
+) -> float | None:
+    years = _technology_experience_duration_values(text, technology, allowed_terms)
+    return max(years, default=None)
+
+
+def _required_experience_years(text: str) -> float | None:
+    """Extract a years-of-experience requirement, including compact phrasing.
+
+    Requirement text such as ``5+ years of Python development`` or
+    ``Python 3+ years`` expresses an experience duration even when it omits the
+    word "experience".  Technology-version floors are excluded separately by
+    ``_required_version``.
+    """
+    years = {
+        float(match.group("years"))
+        for match in re.finditer(
+            r"\b(?P<years>\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b",
+            text,
+            re.IGNORECASE,
+        )
+    }
     return max(years, default=None)
 
 
@@ -225,6 +414,72 @@ def _experience_duration_values(text: str) -> set[float]:
         for pattern in _EXPERIENCE_DURATION_PATTERNS
         for match in pattern.finditer(text)
     }
+
+
+def _clause_span(text: str, start: int, end: int) -> tuple[int, int]:
+    clause_start = 0
+    for boundary in re.finditer(r"[;\n]|[.!?](?=\s|$)", text):
+        if boundary.end() <= start:
+            clause_start = boundary.end()
+        elif boundary.start() >= end:
+            return clause_start, boundary.start()
+    return clause_start, len(text)
+
+
+def _owner_before_experience(
+    prefix: str, technology_terms: set[str]
+) -> bool:
+    """Return True when a different named technology owns the duration."""
+    words = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]*", prefix)
+    if not words:
+        return False
+    owner = words[-1].casefold()
+    if owner in _GENERIC_EXPERIENCE_OWNERS or owner in technology_terms:
+        return False
+    return True
+
+
+def _technology_experience_duration_values(
+    text: str, technology: str, allowed_terms: set[str] | None = None
+) -> set[float]:
+    """Return experience durations attributed to the requirement technology.
+
+    Durations in another clause, or explicitly owned by a different technology
+    (for example "6 years of Java experience; used Python"), do not count.
+    """
+    technology_terms = {technology.casefold()}
+    if allowed_terms:
+        technology_terms.update(term.casefold() for term in allowed_terms)
+    values: set[float] = set()
+    for index, pattern in enumerate(_EXPERIENCE_DURATION_PATTERNS):
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            clause_start, clause_end = _clause_span(text, start, end)
+            clause = text[clause_start:clause_end]
+            if not any(
+                re.search(
+                    rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])",
+                    clause,
+                    re.IGNORECASE,
+                )
+                for term in technology_terms
+            ):
+                continue
+            if index == 0:
+                experience = re.search(
+                    r"\bexperience\b", text[start:end], re.IGNORECASE
+                )
+                prefix = (
+                    text[start:start + experience.start()]
+                    if experience is not None
+                    else ""
+                )
+            else:
+                prefix = text[clause_start:start]
+            if _owner_before_experience(prefix, technology_terms):
+                continue
+            values.add(float(match.group("years")))
+    return values
 
 
 def _section_type_at_evidence(
@@ -281,15 +536,143 @@ def _requirement_term_present(requirement: RequirementAssessment, text: str) -> 
     return _requirement_span(requirement, text) is not None
 
 
+def _clause_before(text: str) -> str:
+    """Keep only the current clause so contrast terms do not leak negation."""
+    boundaries = list(_CLAUSE_CONTRAST_PATTERN.finditer(text))
+    return text[boundaries[-1].end():] if boundaries else text
+
+
 def _is_negated_mention(text: str, start: int, end: int) -> bool:
-    before = text[max(0, start - 60):start]
-    after = text[end:min(len(text), end + 50)]
+    before = _clause_before(text[max(0, start - 80):start])
+    after = text[end:min(len(text), end + 60)]
     if re.search(r"\bnot\s+only\s*$", before, re.IGNORECASE):
         return False
+    if _NOT_ONLY_AFTER_PATTERN.search(after):
+        return False
+    if re.search(r"\bnon[-\s]*$", before, re.IGNORECASE):
+        return True
+    if (
+        _ENDED_BEFORE_PATTERN.search(before)
+        or _MIGRATED_FROM_PATTERN.search(before)
+        or _MIGRATED_TO_PATTERN.search(after)
+    ):
+        return True
     return bool(
         _NEGATION_BEFORE_PATTERN.search(before)
         or _NEGATION_AFTER_PATTERN.search(after)
     )
+
+
+@dataclass(frozen=True)
+class _ProviderRule:
+    providers: tuple[str, ...]
+    mode: str = "all"  # "all" = mandatory combination, "any" = alternatives
+
+
+@dataclass(frozen=True)
+class _CompoundRule:
+    terms: tuple[str, ...]
+    mode: str = "all"  # "all" = every term required, "any" = alternatives
+
+
+def _provider_mentions(text: str) -> list[tuple[str, int, int]]:
+    mentions: list[tuple[str, int, int]] = []
+    for provider, aliases in _CLOUD_PROVIDER_ALIASES.items():
+        pattern = "|".join(
+            re.escape(alias) for alias in sorted(aliases, key=len, reverse=True)
+        )
+        for match in re.finditer(
+            rf"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9])",
+            text,
+            re.IGNORECASE,
+        ):
+            mentions.append((provider, match.start(), match.end()))
+    mentions.sort(key=lambda mention: (mention[1], -(mention[2] - mention[1])))
+    deduped: list[tuple[str, int, int]] = []
+    last_end = -1
+    for mention in mentions:
+        if mention[1] >= last_end:
+            deduped.append(mention)
+            last_end = mention[2]
+    return deduped
+
+
+def _providers_in_text(text: str) -> tuple[str, ...]:
+    providers: list[str] = []
+    for provider, _start, _end in _provider_mentions(text):
+        if provider not in providers:
+            providers.append(provider)
+    return tuple(providers)
+
+
+def _providers_are_alternatives(
+    text: str, mentions: list[tuple[str, int, int]]
+) -> bool:
+    unique: list[tuple[str, int, int]] = []
+    seen: set[str] = set()
+    for mention in mentions:
+        if mention[0] not in seen:
+            unique.append(mention)
+            seen.add(mention[0])
+    for first, second in zip(unique, unique[1:]):
+        between = text[first[2]:second[1]]
+        if re.search(r"\bor\b|/", between, re.IGNORECASE):
+            return True
+    return False
+
+
+def _provider_rule(requirement: RequirementAssessment) -> _ProviderRule | None:
+    """Infer provider requirements, consulting the description for generic labels."""
+    skill_text = f"{requirement.skill} {requirement.normalized_skill}"
+    mentions = _provider_mentions(skill_text)
+    text = skill_text
+    if not mentions:
+        text = requirement.description
+        mentions = _provider_mentions(text)
+    providers = _providers_in_text(text)
+    if not providers:
+        return None
+    mode = (
+        "any"
+        if len(providers) > 1 and _providers_are_alternatives(text, mentions)
+        else "all"
+    )
+    return _ProviderRule(providers, mode)
+
+
+def _provider_requirement_key(requirement: RequirementAssessment) -> str | None:
+    rule = _provider_rule(requirement)
+    if rule is None or len(rule.providers) != 1:
+        return None
+    return rule.providers[0]
+
+
+def _provider_span(provider: str, text: str) -> tuple[int, int] | None:
+    pattern = "|".join(
+        re.escape(alias)
+        for alias in sorted(_CLOUD_PROVIDER_ALIASES[provider], key=len, reverse=True)
+    )
+    for match in re.finditer(
+        rf"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9])",
+        text,
+        re.IGNORECASE,
+    ):
+        if not _is_negated_mention(text, *match.span()):
+            return match.span()
+    return None
+
+
+def _provider_rule_span(rule: _ProviderRule, text: str) -> tuple[int, int] | None:
+    spans: list[tuple[int, int]] = []
+    for provider in rule.providers:
+        span = _provider_span(provider, text)
+        if span is not None:
+            spans.append(span)
+    if rule.mode == "any":
+        return spans[0] if spans else None
+    if len(spans) == len(rule.providers):
+        return min(start for start, _ in spans), max(end for _, end in spans)
+    return None
 
 
 def _requirement_span(
@@ -306,37 +689,60 @@ def _requirement_span(
             for match in matches:
                 if not _is_negated_mention(text, *match.span()):
                     return match.span()
-    terms = _compound_technology_terms(requirement)
-    if terms:
-        return _compound_span(terms, text, require_all=True)
-    if _is_aws_requirement(requirement):
-        aws_match = _AWS_SERVICE_PATTERN.search(text)
-        if (
-            aws_match
-            and not _AWS_NEGATION_PATTERN.search(text)
-            and not _is_negated_mention(text, *aws_match.span())
-        ):
-            return aws_match.span()
-    return None
-
-
-def _compound_technology_terms(requirement: RequirementAssessment) -> tuple[str, str] | None:
-    technology = r"([A-Za-z][A-Za-z0-9+#.]*)"
-    pair = rf"{technology}\s*(?:/|\band\b)\s*{technology}"
-    for name in (requirement.skill, requirement.normalized_skill):
-        match = re.fullmatch(
-            rf"(?:build and maintain production APIs with\s+|professional\s+)?"
-            rf"{pair}(?:\s+production experience)?",
-            name.strip(),
-            re.IGNORECASE,
+    provider_rule = _provider_rule(requirement)
+    if provider_rule is not None:
+        span = _provider_rule_span(provider_rule, text)
+        if span is not None:
+            return span
+    compound_rule = _compound_requirement(requirement)
+    if compound_rule is not None:
+        return _compound_span(
+            compound_rule.terms,
+            text,
+            require_all=compound_rule.mode == "all",
         )
-        if match:
-            return match.group(1), match.group(2)
     return None
+
+
+def _compound_candidates(text: str) -> list[_CompoundRule]:
+    candidates: list[_CompoundRule] = []
+    for match in _COMPOUND_LIST_PATTERN.finditer(text.strip()):
+        raw = match.group("list")
+        terms = tuple(
+            term.strip().rstrip(".,;:")
+            for term in _COMPOUND_SEPARATOR_PATTERN.split(raw)
+            if term.strip()
+        )
+        if len(terms) < 2:
+            continue
+        if any(term.casefold() in _GENERIC_COMPOUND_TERMS for term in terms):
+            continue
+        mode = "any" if re.search(r"\bor\b", raw, re.IGNORECASE) else "all"
+        candidates.append(_CompoundRule(terms, mode))
+    return candidates
+
+
+def _compound_requirement(
+    requirement: RequirementAssessment,
+) -> _CompoundRule | None:
+    candidates = _compound_candidates(requirement.skill)
+    if not candidates:
+        candidates = _compound_candidates(requirement.normalized_skill)
+    if not candidates:
+        return None
+    rule = candidates[-1]
+    description_candidates = _compound_candidates(requirement.description)
+    if description_candidates:
+        description_rule = description_candidates[-1]
+        skill_terms = {term.casefold() for term in rule.terms}
+        description_terms = {term.casefold() for term in description_rule.terms}
+        if description_rule.mode == "any" and skill_terms & description_terms:
+            rule = _CompoundRule(rule.terms, "any")
+    return rule
 
 
 def _compound_span(
-    terms: tuple[str, str], text: str, *, require_all: bool
+    terms: tuple[str, ...], text: str, *, require_all: bool
 ) -> tuple[int, int] | None:
     for sentence in re.finditer(r"[^.!?\n]+(?:[.!?]|$)", text):
         spans = []
@@ -358,13 +764,15 @@ def _compound_span(
 def _fallback_match(
     requirement: RequirementAssessment, chunks: list[Chunk]
 ) -> tuple[Chunk, tuple[int, int], bool] | None:
-    terms = _compound_technology_terms(requirement)
+    compound_rule = _compound_requirement(requirement)
     matches: list[tuple[Chunk, tuple[int, int], bool]] = []
     for chunk in chunks:
         span = _requirement_span(requirement, chunk.text)
         complete = span is not None
-        if span is None and terms:
-            span = _compound_span(terms, chunk.text, require_all=False)
+        if span is None and compound_rule is not None:
+            span = _compound_span(
+                compound_rule.terms, chunk.text, require_all=False
+            )
         if span is not None:
             matches.append((chunk, span, complete))
     if not matches:
@@ -375,34 +783,30 @@ def _fallback_match(
     )
 
 
-def _fallback_proves_production_pair(
-    requirement: RequirementAssessment, evidence: str, chunk: Chunk, complete: bool
+def _fallback_proves_professional_pair(
+    requirement: RequirementAssessment,
+    evidence: str,
+    chunk: Chunk,
+    complete: bool,
 ) -> bool:
-    terms = _compound_technology_terms(requirement)
-    if not terms or not complete or chunk.section_type != "professional_experience":
-        return False
-    skill = requirement.skill.strip()
-    description = requirement.description.strip()
-    if description.casefold() not in {skill.casefold(), f"job requires {skill}".casefold()}:
-        return False
-    pair = rf"{re.escape(terms[0])}\s*(?:/|\band\b)\s*{re.escape(terms[1])}"
-    if not re.fullmatch(
-        rf"(?:build and maintain production APIs with\s+|professional\s+)?"
-        rf"{pair}(?:\s+production experience)?",
-        skill,
-        re.IGNORECASE,
+    """Recover only strongly evidenced compound requirements; never invent usage."""
+    section_type = _section_type_at_evidence(
+        chunk.text, evidence, chunk.section_type
+    )
+    compound_rule = _compound_requirement(requirement)
+    if (
+        not complete
+        or compound_rule is None
+        or section_type != "professional_experience"
+        or _NON_APPLICATION_CONTEXT_PATTERN.search(evidence)
+        or not _APPLIED_EVIDENCE_PATTERN.search(evidence)
     ):
         return False
-    match = re.search(
-        rf"\bbuilt and maintained production services using\s+{pair}\b",
+    return _compound_span(
+        compound_rule.terms,
         evidence,
-        re.IGNORECASE,
-    )
-    return bool(
-        match
-        and not _is_negated_mention(evidence, *match.span())
-        and not _PERSONAL_CONTEXT_PATTERN.search(evidence)
-    )
+        require_all=compound_rule.mode == "all",
+    ) is not None
 
 
 def _requires_professional_experience(requirement: RequirementAssessment) -> bool:
@@ -423,8 +827,7 @@ def _source_metadata(chunk: Chunk, filename: str | None = None) -> EvidenceSourc
 
 
 def _is_aws_requirement(requirement: RequirementAssessment) -> bool:
-    text = f"{requirement.skill} {requirement.description}"
-    return bool(re.search(r"\baws\b", text, re.IGNORECASE))
+    return _provider_requirement_key(requirement) == "aws"
 
 
 def _refine_classification(
@@ -439,19 +842,19 @@ def _refine_classification(
     section_type = _section_type_at_evidence(source, evidence, section_type)
     skills_only = _is_skills_only_context(source, evidence, section_type)
     personal = _is_personal_context(source, evidence, section_type)
-    applied_evidence = bool(_APPLIED_EVIDENCE_PATTERN.search(evidence))
-    compound_terms = _compound_technology_terms(requirement)
-    if compound_terms and classification == "full":
-        pair = (
-            rf"{re.escape(compound_terms[0])}\s*(?:/|\band\b)\s*"
-            rf"{re.escape(compound_terms[1])}"
-        )
-        if not re.search(rf"\b(?:using|with)\s+{pair}\b", evidence, re.IGNORECASE):
-            classification = "partial"
+    applied_evidence = bool(_APPLIED_EVIDENCE_PATTERN.search(evidence)) and not bool(
+        _NON_APPLICATION_CONTEXT_PATTERN.search(evidence)
+    )
+    compound_rule = _compound_requirement(requirement)
+    technology_terms = (
+        set(compound_rule.terms) if compound_rule is not None else {technology}
+    )
     required_version = _required_version(requirement_text, technology)
     evidence_versions = _version_numbers(evidence, technology)
-    required_experience_years = _experience_years(requirement_text)
-    evidence_experience_years = _experience_years(evidence)
+    required_experience_years = _required_experience_years(requirement_text)
+    evidence_experience_years = _experience_years(
+        evidence, technology, technology_terms
+    )
     experience_duration_missing = (
         required_experience_years is not None
         and (
@@ -468,13 +871,19 @@ def _refine_classification(
     if experience_duration_missing and classification == "full":
         classification = "partial"
 
-    if _is_aws_requirement(requirement):
-        has_aws = bool(_AWS_SERVICE_PATTERN.search(evidence)) and not bool(
-            _AWS_NEGATION_PATTERN.search(evidence)
-        )
-        if not has_aws:
+    provider_rule = _provider_rule(requirement)
+    if provider_rule is not None:
+        if _provider_rule_span(provider_rule, evidence) is None:
             classification = "missing"
         elif skills_only:
+            classification = "partial"
+
+    if compound_rule is not None and classification == "full":
+        if _compound_span(
+            compound_rule.terms,
+            evidence,
+            require_all=compound_rule.mode == "all",
+        ) is None:
             classification = "partial"
 
     if skills_only and classification == "full":
@@ -885,18 +1294,31 @@ def analyze_documents(
                 continue
             chunk, (start, end), complete = match
             evidence = select_evidence_excerpt(chunk.text, start, end)
-            full = _fallback_proves_production_pair(item, evidence, chunk, complete)
-            resolved_requirements.append(item.model_copy(update={
+            full = _fallback_proves_professional_pair(item, evidence, chunk, complete)
+            recovered = item.model_copy(update={
                 "classification": "full" if full else "partial",
                 "evidence": evidence,
                 "evidence_source": _source_metadata(chunk, evidence_filename),
                 "explanation": (
-                    "The professional experience passage documents production use of both technologies."
+                    "The professional experience passage documents applied use of the "
+                    "combined technologies."
                     if full else
                     "The resume mentions this skill, but the selected passage does not "
                     "establish demonstrated experience."
                 ),
-            }))
+            })
+            if full:
+                recovered = _refine_classification(
+                    recovered, evidence, chunk.text, chunk.section_type
+                )
+            if recovered.classification == "missing":
+                resolved_requirements.append(item.model_copy(update={
+                    "explanation": "No supporting evidence was found in the selected resume.",
+                }))
+            else:
+                resolved_requirements.append(recovered.model_copy(update={
+                    "evidence_source": _source_metadata(chunk, evidence_filename),
+                }))
             continue
 
         reference = item.evidence_reference
@@ -1079,7 +1501,9 @@ def analyze_documents(
         stated_durations = {
             duration
             for context in related_context
-            for duration in _experience_duration_values(context)
+            for duration in _technology_experience_duration_values(
+                context, _technology_name(item)
+            )
         }
         date_ranges = {
             match.group().casefold().replace(" ", "")

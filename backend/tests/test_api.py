@@ -2343,3 +2343,361 @@ def test_t0_memory_documents_and_analyses_are_lost_after_backend_restart() -> No
         )
         assert reuploaded.status_code == 200
         assert len(restarted_process.get("/api/documents").json()) == 1
+
+
+def upload_named(
+    client: TestClient, endpoint: str, owner: str, filename: str, text: str
+) -> dict:
+    response = client.post(
+        endpoint,
+        headers={"X-Development-User": owner},
+        files={"file": (filename, text.encode("utf-8"))},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+class GroundedChatProvider:
+    def __init__(self, answer: str = "Grounded answer.", on_generate: Callable[[], None] | None = None) -> None:
+        self.answer = answer
+        self.on_generate = on_generate
+        self.prompts: list[tuple[str, dict]] = []
+
+    def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+        self.prompts.append((system_prompt, json.loads(user_prompt)))
+        if self.on_generate is not None:
+            self.on_generate()
+        return GenerationResult(
+            structured_chat_output(user_prompt, self.answer), stop_reason="end_turn"
+        )
+
+
+class FailingProvider:
+    def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
+        pytest.fail("Unexpected provider call for a chat request that requires no generation.")
+
+
+def test_chat_explicit_job_reference_answers_against_target_job_end_to_end(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(
+        client, "/api/documents/resume", "owner", "resume.txt",
+        "Built Terraform modules and Python APIs.",
+    )
+    first = upload_named(
+        client, "/api/documents/jobs", "owner", "python-role.txt",
+        "Python APIs required. FIRST_JOB_SECRET_TOKEN.",
+    )
+    second = upload_named(
+        client, "/api/documents/jobs", "owner", "terraform-role.txt",
+        "Terraform deployment required.",
+    )
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    provider = GroundedChatProvider("Compared against the requested job.")
+    monkeypatch.setattr(api, "provider", provider)
+    headers = {"X-Development-User": "owner"}
+
+    response = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How does my experience align with Job #2?",
+        "analysis": first_analysis,
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] == "Compared against the requested job."
+    assert len(provider.prompts) == 1
+    prompt = provider.prompts[0][1]
+    assert prompt["selected_documents"]["job"] == {
+        "document_id": second["id"], "filename": "terraform-role.txt",
+    }
+    assert prompt["validated_analysis"]["job_id"] == second["id"]
+    assert prompt["validated_analysis"]["generation_id"] == second_analysis["generation_id"]
+    assert without_scope_label(prompt["retrieved_evidence"]) == body["evidence"]
+    assert {item["document_id"] for item in body["evidence"]} <= {resume["id"], second["id"]}
+    assert second["id"] in {item["document_id"] for item in body["evidence"]}
+    assert "FIRST_JOB_SECRET_TOKEN" not in json.dumps(prompt)
+    assert first["id"] not in {item["document_id"] for item in body["evidence"]}
+    assert body["cited_chunk_ids"]
+
+    reverse = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": second["id"],
+        "question": "How does my experience align with Job #1?",
+        "analysis": second_analysis,
+    })
+    assert reverse.status_code == 200
+    reverse_prompt = provider.prompts[1][1]
+    assert reverse_prompt["selected_documents"]["job"] == {
+        "document_id": first["id"], "filename": "python-role.txt",
+    }
+    assert reverse_prompt["validated_analysis"]["job_id"] == first["id"]
+    assert reverse_prompt["validated_analysis"]["generation_id"] == first_analysis["generation_id"]
+    reverse_docs = {item["document_id"] for item in reverse.json()["evidence"]}
+    assert reverse_docs == {resume["id"], first["id"]}
+    assert "terraform-role.txt" not in json.dumps(reverse_prompt)
+
+
+def test_chat_third_job_reference_resolves_by_displayed_order(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(
+        client, "/api/documents/resume", "owner", "resume.txt",
+        "Built Python, Terraform, and Go services.",
+    )
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python APIs required.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform required.")
+    third = upload_named(client, "/api/documents/jobs", "owner", "third-role.txt", "Go services required.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    for job in (second, third):
+        mock_analysis(client, monkeypatch, "owner", resume["id"], job["id"])
+    provider = GroundedChatProvider("Third job answer.")
+    monkeypatch.setattr(api, "provider", provider)
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "What does the third job require?", "analysis": first_analysis,
+    })
+
+    assert response.status_code == 200
+    prompt = provider.prompts[0][1]
+    assert prompt["selected_documents"]["job"]["document_id"] == third["id"]
+    assert prompt["validated_analysis"]["job_id"] == third["id"]
+    assert {item["document_id"] for item in response.json()["evidence"]} <= {resume["id"], third["id"]}
+    assert second["id"] not in json.dumps(prompt)
+
+
+def test_chat_explicit_reference_guides_when_target_job_has_not_been_analyzed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
+    upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    monkeypatch.setattr(api, "provider", FailingProvider())
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How does my experience align with Job #2?", "analysis": first_analysis,
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence"] == [] and body["cited_chunk_ids"] == []
+    assert "Job #2 (second-role.txt)" in body["answer"]
+    assert "has not been analyzed" in body["answer"]
+    assert "Select it and run a new analysis" in body["answer"]
+
+
+def test_chat_ambiguous_multiple_job_references_returns_selection_guidance(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    monkeypatch.setattr(api, "provider", FailingProvider())
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "Compare Job #1 with Job #2.", "analysis": first_analysis,
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence"] == []
+    assert "multiple jobs" in body["answer"]
+    assert "Job #1" in body["answer"] and "Job #2" in body["answer"]
+
+
+def test_chat_reference_to_missing_or_deleted_job_is_actionable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload(client, "/api/documents/resume", "owner", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    monkeypatch.setattr(api, "provider", FailingProvider())
+    headers = {"X-Development-User": "owner"}
+
+    missing = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "What about Job #3?", "analysis": first_analysis,
+    })
+    assert missing.status_code == 200
+    missing_body = missing.json()
+    assert missing_body["evidence"] == []
+    assert "Job #3 is not available" in missing_body["answer"]
+    assert "Job #1 (first-role.txt)" in missing_body["answer"]
+    assert "Job #2 (second-role.txt)" in missing_body["answer"]
+
+    assert client.delete(f"/api/documents/{second['id']}", headers=headers).status_code == 204
+    deleted = client.post("/api/chat", headers=headers, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How does my experience align with Job #2?", "analysis": first_analysis,
+    })
+    assert deleted.status_code == 200
+    deleted_body = deleted.json()
+    assert deleted_body["evidence"] == []
+    assert "Job #2 is not available" in deleted_body["answer"]
+    assert "Job #1 (first-role.txt)" in deleted_body["answer"]
+    assert "second-role.txt" not in deleted_body["answer"]
+
+
+def test_chat_explicit_job_reference_is_owner_scoped(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner_resume = upload(client, "/api/documents/resume", "owner", "Built Python services.")
+    owner_first = upload_named(client, "/api/documents/jobs", "owner", "owner-first.txt", "Python role.")
+    owner_second = upload_named(
+        client, "/api/documents/jobs", "owner", "owner-second-secret.txt",
+        "OWNER_SECOND_SECRET Python role.",
+    )
+    owner_analysis = mock_analysis(client, monkeypatch, "owner", owner_resume["id"], owner_first["id"])
+    mock_analysis(client, monkeypatch, "owner", owner_resume["id"], owner_second["id"])
+
+    other_resume = upload(client, "/api/documents/resume", "other", "Built Python services.")
+    other_job = upload_named(client, "/api/documents/jobs", "other", "other-first.txt", "Python role.")
+    other_analysis = mock_analysis(client, monkeypatch, "other", other_resume["id"], other_job["id"])
+    monkeypatch.setattr(api, "provider", FailingProvider())
+
+    other_chat = client.post("/api/chat", headers={"X-Development-User": "other"}, json={
+        "resume_id": other_resume["id"], "job_id": other_job["id"],
+        "question": "How does my experience align with Job #2?", "analysis": other_analysis,
+    })
+    assert other_chat.status_code == 200
+    other_body = other_chat.json()
+    assert other_body["evidence"] == []
+    assert "Job #2 is not available" in other_body["answer"]
+    assert "Job #1 (other-first.txt)" in other_body["answer"]
+    assert "OWNER_SECOND_SECRET" not in json.dumps(other_body)
+    assert "owner-second-secret.txt" not in json.dumps(other_body)
+
+    cross_owner = client.post("/api/chat", headers={"X-Development-User": "other"}, json={
+        "resume_id": owner_resume["id"], "job_id": owner_first["id"],
+        "question": "How does my experience align with Job #2?", "analysis": owner_analysis,
+    })
+    assert cross_owner.status_code == 404
+
+
+def test_chat_reference_to_stale_target_analysis_returns_conflict(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(client, "/api/documents/resume", "owner", "resume.txt", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    monkeypatch.setattr(api, "provider", FailingProvider())
+    api.app.state.runtime.document_versions[second["id"]] += 1
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How does my experience align with Job #2?", "analysis": first_analysis,
+    })
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "Job #2" in detail
+    assert "stale" in detail
+    assert "run a new analysis" in detail
+
+
+def test_chat_rejects_target_job_change_during_targeted_chat(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(client, "/api/documents/resume", "owner", "resume.txt", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "Python role.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    first_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    provider = GroundedChatProvider(
+        "Grounded answer.",
+        on_generate=lambda: api.app.state.runtime.document_versions.__setitem__(
+            second["id"], api.app.state.runtime.document_versions[second["id"]] + 1
+        ),
+    )
+    monkeypatch.setattr(api, "provider", provider)
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How does my experience align with Job #2?", "analysis": first_analysis,
+    })
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Documents or analysis changed during chat. Analyze the selected job again."
+    )
+    assert len(provider.prompts) == 1
+
+
+def test_chat_without_reference_uses_currently_selected_job_and_analysis(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(client, "/api/documents/resume", "owner", "resume.txt", "Built Terraform modules.")
+    first = upload_named(client, "/api/documents/jobs", "owner", "first-role.txt", "FIRST_SECRET Python role.")
+    second = upload_named(client, "/api/documents/jobs", "owner", "second-role.txt", "Terraform role.")
+    mock_analysis(client, monkeypatch, "owner", resume["id"], first["id"])
+    second_analysis = mock_analysis(client, monkeypatch, "owner", resume["id"], second["id"])
+    provider = GroundedChatProvider("Selected job answer.")
+    monkeypatch.setattr(api, "provider", provider)
+    headers = {"X-Development-User": "owner"}
+
+    for question in (
+        "Interview preparation?",
+        "What does the second job require?",
+        "How should I prepare for a second job interview?",
+    ):
+        response = client.post("/api/chat", headers=headers, json={
+            "resume_id": resume["id"], "job_id": second["id"],
+            "question": question, "analysis": second_analysis,
+        })
+        assert response.status_code == 200
+        prompt = provider.prompts[-1][1]
+        assert prompt["selected_documents"]["job"]["document_id"] == second["id"]
+        assert prompt["validated_analysis"]["job_id"] == second["id"]
+        assert prompt["validated_analysis"]["generation_id"] == second_analysis["generation_id"]
+        assert {item["document_id"] for item in response.json()["evidence"]} <= {
+            resume["id"], second["id"],
+        }
+        assert "FIRST_SECRET" not in json.dumps(prompt)
+
+
+def test_chat_second_job_interview_question_does_not_switch_jobs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resume = upload_named(
+        client, "/api/documents/resume", "owner", "resume.txt",
+        "Built Python services.",
+    )
+    first = upload_named(
+        client, "/api/documents/jobs", "owner", "first-role.txt",
+        "Python services required.",
+    )
+    upload_named(
+        client, "/api/documents/jobs", "owner", "second-role.txt",
+        "Terraform services required.",
+    )
+    first_analysis = mock_analysis(
+        client, monkeypatch, "owner", resume["id"], first["id"]
+    )
+    provider = GroundedChatProvider("Keep preparing for the selected job.")
+    monkeypatch.setattr(api, "provider", provider)
+
+    response = client.post("/api/chat", headers={"X-Development-User": "owner"}, json={
+        "resume_id": resume["id"], "job_id": first["id"],
+        "question": "How should I prepare for the second job interview?",
+        "analysis": first_analysis,
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "Job #2" not in body["answer"]
+    assert "has not been analyzed" not in body["answer"]
+    assert {item["document_id"] for item in body["evidence"]} <= {
+        resume["id"], first["id"],
+    }
+    if provider.prompts:
+        prompt = provider.prompts[0][1]
+        assert prompt["selected_documents"]["job"]["document_id"] == first["id"]

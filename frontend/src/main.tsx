@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { analyzeDocuments, askQuestion, deleteDocument, getIndexingStatus, listDocuments, retryIndexing, uploadDocument } from "./api";
 import type { Analysis, ChatResponse, Classification, DocumentReference, IndexingStatus, UploadKind } from "./api";
+import { chatContext, displayedJobs, jobDisplayLabel } from "./jobs";
 import {
   completeSignInIfNeeded,
   googleSignInAvailable,
@@ -118,6 +119,8 @@ function App() {
   const [result, setResult] = useState<Analysis | null>(null);
   const [question, setQuestion] = useState("");
   const [chat, setChat] = useState<ChatResponse | null>(null);
+  const [chatTargetLabel, setChatTargetLabel] = useState<string | null>(null);
+  const [chatTargetJobId, setChatTargetJobId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DocumentReference | null>(null);
   const locked = useRef(false);
   const deleteTrigger = useRef<HTMLButtonElement | null>(null);
@@ -126,6 +129,8 @@ function App() {
   const documentsHeading = useRef<HTMLHeadingElement | null>(null);
   const resume = documents.find((item) => item.id === resumeId);
   const job = documents.find((item) => item.id === jobId);
+  const selectedJobLabel = job ? jobDisplayLabel(job.id, documents) : null;
+  const chatState = chatContext({ documents, resumeId, jobId, question, result });
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuthenticated(false));
@@ -184,6 +189,8 @@ function App() {
   function clearResults() {
     setResult(null);
     setChat(null);
+    setChatTargetLabel(null);
+    setChatTargetJobId(null);
     setQuestion("");
     setError(null);
   }
@@ -234,6 +241,14 @@ function App() {
       if (item.id === resumeId) setResumeId("");
       if (item.id === jobId) setJobId("");
       if (item.id === resumeId || item.id === jobId) clearResults();
+      // A chat answer about the deleted job is no longer valid. For an
+      // unrelated deletion the render derives the target label from the
+      // current job numbering, so ordinals cannot go stale.
+      if (item.id === chatTargetJobId) {
+        setChat(null);
+        setChatTargetLabel(null);
+        setChatTargetJobId(null);
+      }
       setDeleteTarget(null);
       setNotice(`Deleted ${item.filename}.`);
       requestAnimationFrame(() => documentsHeading.current?.focus());
@@ -273,6 +288,7 @@ function App() {
     const type = kind === "resume" ? "resume" : "job";
     const selected = kind === "resume" ? resumeId : jobId;
     const items = documents.filter((item) => item.document_type === type);
+    const jobLabels = new Map(displayedJobs(documents).map((entry) => [entry.id, entry]));
     return (
       <section className="card" aria-labelledby={`${kind}-heading`}>
         <h2 id={`${kind}-heading`}>{title}</h2>
@@ -293,7 +309,11 @@ function App() {
             setNotice(null);
           }}>
           <option value="">Select a document</option>
-          {items.map((item) => <option value={item.id} key={item.id}>{item.filename}</option>)}
+          {items.map((item) => (
+            <option value={item.id} key={item.id}>
+              {type === "job" ? (jobLabels.get(item.id)?.displayLabel ?? item.filename) : item.filename}
+            </option>
+          ))}
         </select>
         {items.length === 0 && (
           <p className="empty-state">
@@ -304,7 +324,7 @@ function App() {
           <li key={item.id}>
             <div className="document-title">
               <span className="filename">{item.filename}</span>
-              <span className="badge">{item.document_type}</span>
+              <span className="badge">{type === "job" ? (jobLabels.get(item.id)?.label ?? "job") : "resume"}</span>
             </div>
             <IndexingStatusLine indexing={item.indexing} />
             {item.indexing?.retryable && (
@@ -375,7 +395,7 @@ function App() {
         </div>
       </section>
       <section className="action-panel" aria-label="Run analysis">
-        <div><h2>Selected job: {job?.filename ?? "none"}</h2>
+        <div><h2>Selected job: {selectedJobLabel ?? "none"}</h2>
           <p>Resume: {resume?.filename ?? "none"}</p></div>
         <button type="button" disabled={pending !== null || !resume || !job}
           onClick={() => void run("analysis", async () => {
@@ -393,7 +413,7 @@ function App() {
             <div>
               <span className="eyebrow">{result.mode === "mock" ? "LOCAL MOCK PREVIEW" : "YOUR RESULTS"}</span>
               <h2 id="results-heading">{result.mode === "mock" ? "Literal text comparison" : "Resume-job alignment"}</h2>
-              <p>Based on {resume?.filename} and {job?.filename}.</p>
+              <p>Based on {resume?.filename} and {jobDisplayLabel(result.job_id, documents) ?? selectedJobLabel ?? job?.filename}.</p>
               {result.mode === "mock"
                 ? <p>This is not AI analysis. Shared words do not prove skills or experience; missing words do not prove a gap. Review every line manually.</p>
                 : <p>This score measures alignment, not your probability of being hired. Assessments with evidence show a source-verified excerpt, but its interpretation is not independently fact-checked; recommendations are suggestions, not candidate evidence. Review all AI output against the documents.</p>}
@@ -438,25 +458,48 @@ function App() {
         </section>
       )}
       <section className="card chat" aria-labelledby="chat-heading">
-        <h2 id="chat-heading">Ask about {job?.filename ?? "the selected job"}</h2>
-        <p>Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation.</p>
+        <h2 id="chat-heading">{chatState.heading}</h2>
+        <p id="chat-context">{chatState.contextLine}</p>
+        {chatState.analysisLabel && <p>Analysis prepared for {chatState.analysisLabel}.</p>}
+        <p>Ask about missing skills, experience alignment, strengths, weaknesses, or interview preparation. Name a displayed job such as Job #2 to ask about that job&#39;s stored analysis.</p>
         {result?.mode === "mock" && <p>Mock chat is illustrative and does not reliably answer questions.</p>}
         {!result && <p>Analyze the selected job and resume before asking a question.</p>}
+        {chatState.staleNotice && <p className="notice error" role="alert">{chatState.staleNotice}</p>}
+        {chatState.referenceNotice && (
+          <p className="notice" id="chat-reference-notice" role="status" aria-live="polite">
+            {chatState.referenceNotice}
+          </p>
+        )}
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!question.trim() || !result || result.resume_id !== resumeId || result.job_id !== jobId) return;
+          const trimmed = question.trim();
+          if (!trimmed || !result || !chatState.canAsk) return;
+          const submittedTargetLabel = chatState.targetLabel;
           void run("chat", async () => {
             setChat(null);
-            setChat(await askQuestion(resumeId, jobId, question.trim(), result));
+            setChatTargetLabel(submittedTargetLabel);
+            setChatTargetJobId(chatState.targetJob?.id ?? null);
+            setChat(await askQuestion(resumeId, jobId, trimmed, result));
           });
         }}>
           <label htmlFor="question">Your question</label>
-          <textarea id="question" value={question} maxLength={2000} onChange={(event) => setQuestion(event.target.value)} />
-          <button type="submit" disabled={pending !== null || !resume || !job || !result || result.resume_id !== resumeId || result.job_id !== jobId || !question.trim()}>
+          <textarea id="question" value={question} maxLength={2000}
+            aria-describedby={chatState.referenceNotice ? "chat-context chat-reference-notice" : "chat-context"}
+            placeholder="Ask about the selected job, or name a displayed job such as Job #2."
+            onChange={(event) => setQuestion(event.target.value)} />
+          <button type="submit" disabled={pending !== null || !chatState.canAsk || !question.trim()}>
             {pending === "chat" ? "Answering..." : "Ask question"}
           </button>
         </form>
-        {chat && <ChatAnswer chat={chat} label={`${result?.mode === "mock" ? "Illustrative mock response" : "Answer"} for ${job?.filename}`} />}
+        {chat && (
+          <ChatAnswer
+            chat={chat}
+            label={`${result?.mode === "mock" ? "Illustrative mock response" : "Answer"} about ${
+              (chatTargetJobId ? jobDisplayLabel(chatTargetJobId, documents) : null)
+                ?? chatTargetLabel ?? selectedJobLabel ?? job?.filename ?? "the selected job"
+            }`}
+          />
+        )}
       </section>
       <footer>Candidate-facing guidance only. SkillBridge AI does not make hiring decisions.</footer>
       {deleteTarget && (

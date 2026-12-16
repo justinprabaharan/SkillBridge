@@ -80,7 +80,7 @@ class InMemoryDocumentCatalog:
     def list_documents(self, owner_id: str) -> list[Document]:
         return sorted(
             (d for d in self._documents.values() if d.owner_id == owner_id),
-            key=lambda d: d.created_at,
+            key=lambda d: (d.created_at, d.id),
         )
 
     def delete_document(self, owner_id: str, document_id: str) -> bool:

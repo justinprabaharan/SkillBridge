@@ -1,0 +1,85 @@
+{
+  "description": "Shared explicit job-reference parity corpus. Backend and frontend parser tests both read this file so their behavior cannot drift.",
+  "cases": [
+    {
+      "question": "How does my experience align with Job #2?",
+      "expected": [2]
+    },
+    {
+      "question": "What does Job 2 require?",
+      "expected": [2]
+    },
+    {
+      "question": "Compare with job number 2",
+      "expected": [2]
+    },
+    {
+      "question": "What does the third job require?",
+      "expected": [3]
+    },
+    {
+      "question": "Compare the 2nd job",
+      "expected": [2]
+    },
+    {
+      "question": "How does my experience align with the 2nd job?",
+      "expected": [2]
+    },
+    {
+      "question": "How does my experience align with job number 2?",
+      "expected": [2]
+    },
+    {
+      "question": "Compare Job #1 and #2.",
+      "expected": [1, 2]
+    },
+    {
+      "question": "Compare the first and second job.",
+      "expected": [1, 2]
+    },
+    {
+      "question": "Compare Job #2 with Job #1 and the second job",
+      "expected": [1, 2]
+    },
+    {
+      "question": "Compare Job #1, #2, and #3.",
+      "expected": [1, 2, 3]
+    },
+    {
+      "question": "My first job taught me a lot.",
+      "expected": []
+    },
+    {
+      "question": "I left my job 2 years ago.",
+      "expected": []
+    },
+    {
+      "question": "My second job was at Acme.",
+      "expected": []
+    },
+    {
+      "question": "How should I prepare for a second job interview?",
+      "expected": []
+    },
+    {
+      "question": "How should I prepare for the second job interview?",
+      "expected": []
+    },
+    {
+      "question": "Compare this with another uploaded job description.",
+      "expected": []
+    },
+    {
+      "question": "What does the other job require?",
+      "expected": []
+    },
+    {
+      "question": "Should I apply for a different role?",
+      "expected": []
+    },
+    {
+      "question": "Compare this job with the current job.",
+      "expected": []
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import app.main as api
 from app.analysis import AnalysisOutputError, analyze_documents, select_evidence_excerpt
 from app.config import Settings
 from app.ingestion import chunk_text
-from app.models import Chunk, DocumentType, ScoredRequirement
+from app.models import Chunk, DocumentType, RequirementAssessment, ScoredRequirement
 from app.providers import BedrockProvider, GenerationResult, LLMProvider, ProviderError
 from app.scoring import calculate_alignment
 
@@ -1518,6 +1518,221 @@ def test_combined_skill_mention_does_not_inherit_unrelated_professional_work() -
     assert result.requirements[0].classification == "partial"
 
 
+@pytest.mark.parametrize(
+    ("skill", "description", "resume", "model_classification", "expected"),
+    [
+        (
+            "Azure",
+            "Azure cloud experience",
+            "Professional Experience\nBuilt services with Microsoft Azure Functions.",
+            "full",
+            "full",
+        ),
+        (
+            "GCP",
+            "GCP cloud experience",
+            "Professional Experience\nDeployed workloads using Google Cloud Run.",
+            "full",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "Professional Experience\nBuilt services using S3 and AWS Lambda.",
+            "full",
+            "full",
+        ),
+        (
+            "Azure",
+            "Azure cloud experience",
+            "Professional Experience\nBuilt services using AWS Lambda and S3.",
+            "full",
+            "missing",
+        ),
+        (
+            "GCP",
+            "GCP cloud experience",
+            "Professional Experience\nBuilt services on Microsoft Azure.",
+            "full",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "Professional Experience\nBuilt services on Google Cloud Platform.",
+            "full",
+            "missing",
+        ),
+        (
+            "Azure",
+            "Azure cloud experience",
+            "Skills\nAzure",
+            "partial",
+            "partial",
+        ),
+        (
+            "GCP",
+            "GCP cloud experience",
+            "Professional Experience\nFamiliar with Google Cloud Platform.",
+            "full",
+            "partial",
+        ),
+        (
+            "Azure",
+            "Azure cloud experience",
+            "Professional Experience\nBuilt services with Microsoft Azure Functions.",
+            "partial",
+            "partial",
+        ),
+        (
+            "Cloud",
+            "AWS cloud experience",
+            "Professional Experience\nBuilt services on Microsoft Azure.",
+            "full",
+            "missing",
+        ),
+    ],
+)
+def test_generalized_cloud_provider_evidence_is_vendor_specific(
+    skill: str,
+    description: str,
+    resume: str,
+    model_classification: str,
+    expected: str,
+) -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": skill,
+        "normalized_skill": skill.casefold(),
+        "importance": "required",
+        "description": description,
+        "classification": model_classification,
+        "evidence": resume.splitlines()[-1],
+        "explanation": "Provider evidence.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        resume,
+        description,
+        "r",
+        "j",
+    )
+    requirement = result.requirements[0]
+    assert requirement.classification == expected, (skill, resume)
+    if expected == "missing":
+        assert requirement.evidence is None
+    else:
+        assert requirement.evidence == resume.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("resume", "expected"),
+    [
+        ("Professional Experience\nBuilt React 18 services.", "full"),
+        ("Professional Experience\nBuilt React 17 services.", "partial"),
+        ("Professional Experience\nBuilt React services.", "partial"),
+        ("Skills\nReact 18", "partial"),
+        ("Professional Experience\nFamiliar with React 18.", "partial"),
+    ],
+)
+def test_react_versions_use_generic_version_comparison(
+    resume: str, expected: str
+) -> None:
+    data = response()
+    data["requirements"] = [{
+        "skill": "React",
+        "normalized_skill": "react",
+        "importance": "required",
+        "description": "React 18 or later",
+        "classification": "full",
+        "evidence": resume.splitlines()[-1],
+        "explanation": "React evidence.",
+    }]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), resume, "React 18 or later", "r", "j"
+    )
+    assert result.requirements[0].classification == expected
+
+
+@pytest.mark.parametrize(
+    ("skill", "resume", "expected"),
+    [
+        ("Python", "Professional Experience\nBuilt Python services.", "full"),
+        ("Python", "Professional Experience\nFamiliar with Python concepts.", "partial"),
+        ("Python", "Professional Experience\nTheoretical knowledge of Python.", "partial"),
+        ("Java", "Professional Experience\nDeveloped Java services.", "full"),
+        ("Java", "Professional Experience\nStudied Java in a course.", "partial"),
+        ("Go", "Professional Experience\nBuilt Go microservices.", "full"),
+        ("Go", "Professional Experience\nRead about Go.", "partial"),
+    ],
+)
+def test_direct_experience_is_distinct_from_theoretical_familiarity(
+    skill: str, resume: str, expected: str
+) -> None:
+    data = response()
+    data["requirements"] = [item(skill, "required", "full", resume.splitlines()[-1])]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        resume,
+        f"{skill} development",
+        "r",
+        "j",
+    )
+    assert result.requirements[0].classification == expected
+
+
+def test_project_mentions_and_absent_skills_do_not_become_full() -> None:
+    data = response()
+    data["requirements"] = [
+        item("Rust", "required", "full", "Built Rust utilities for a hobby project."),
+        item("Kubernetes", "required", "missing", None),
+    ]
+    resume = "Personal Projects\nBuilt Rust utilities for a hobby project."
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), resume, "Rust and Kubernetes required", "r", "j"
+    )
+    assert [entry.classification for entry in result.requirements] == ["partial", "missing"]
+
+
+def test_general_compound_requirement_works_without_demo_specific_phrasing() -> None:
+    resume = (
+        "Professional Experience\n"
+        "Built and deployed production services using Go and Docker."
+    )
+    job = "Required: Go/Docker production experience."
+    data = response()
+    data["requirements"] = [
+        item("Go/Docker", "required", "missing", None),
+    ]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)), resume, job, "r", "j"
+    )
+    assert result.requirements[0].classification == "full"
+    assert "Go and Docker" in result.requirements[0].evidence
+
+
+def test_required_and_preferred_weights_are_preserved_in_generalized_checks() -> None:
+    data = response()
+    data["requirements"] = [
+        item("Python", "required", "full", "Built Python services"),
+        item("Go", "required", "partial", "Go"),
+        item("Azure", "preferred", "full", "Deployed services using Microsoft Azure."),
+    ]
+    result = analyze_documents(
+        StubProvider(json.dumps(data)),
+        "Built Python services\nGo\nDeployed services using Microsoft Azure.",
+        "Python, Go, and Azure cloud experience",
+        "r",
+        "j",
+    )
+    assert [(entry.skill, entry.importance) for entry in result.requirements] == [
+        ("Python", "required"),
+        ("Go", "required"),
+        ("Azure", "preferred"),
+    ]
+    assert result.alignment_score == 80
+
+
 def test_pilot_analysis_endpoint_uses_all_uploaded_chunks_and_verified_evidence(
     monkeypatch: pytest.MonkeyPatch, loopback_client: TestClient,
 ) -> None:
@@ -1805,3 +2020,481 @@ def test_schema_diagnostics_do_not_log_untrusted_field_names(
     assert "schema_validation" in caplog.text
     assert "<other>" in caplog.text
     assert "SECRET" not in caplog.text
+
+
+def _single_requirement(
+    skill: str,
+    description: str,
+    resume: str,
+    *,
+    model_classification: str = "full",
+) -> RequirementAssessment:
+    data = response()
+    data["requirements"] = [{
+        "skill": skill,
+        "normalized_skill": skill.casefold(),
+        "importance": "required",
+        "description": description,
+        "classification": model_classification,
+        "evidence": resume.splitlines()[-1],
+        "explanation": "Regression case for deterministic refinement.",
+    }]
+    return analyze_documents(
+        StubProvider(json.dumps(data)), resume, description, "r", "j"
+    ).requirements[0]
+
+
+@pytest.mark.parametrize(
+    ("description", "resume", "expected"),
+    [
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React services for 18 months.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18 for 18 months.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18-month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 3-year migration.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18 for 6 months.",
+            "full",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React services in 2024.",
+            "partial",
+        ),
+        (
+            "5+ years of Python development",
+            "PROFESSIONAL EXPERIENCE\nBuilt Python 6 microservices.",
+            "partial",
+        ),
+        (
+            "Python 3+ years",
+            "PROFESSIONAL EXPERIENCE\nBuilt Python 2 microservices.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React 18 services.",
+            "full",
+        ),
+        (
+            "5+ years of Python development",
+            "PROFESSIONAL EXPERIENCE\n5 years of professional experience using Python.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n6 years of applied Python experience.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n2024 Python migration project.",
+            "partial",
+        ),
+        (
+            "Python 3 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed Python 3.11 in production.",
+            "full",
+        ),
+    ],
+)
+def test_version_parsing_excludes_durations_unrelated_quantities_and_calendar_years(
+    description: str, resume: str, expected: str
+) -> None:
+    requirement = _single_requirement("Python" if "Python" in description else "React",
+                                      description, resume)
+    assert requirement.classification == expected, resume
+
+
+@pytest.mark.parametrize(
+    ("description", "resume", "expected"),
+    [
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n6 years of Java experience; used Python.",
+            "partial",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n6 years of Java experience using Python.",
+            "partial",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n6 years of Java experience and 2 years of Python experience.",
+            "partial",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\nDeveloped 6 years of Java experience and 5 years of Python experience.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n5 years of professional experience using Python.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n6 years of applied Python experience.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\nJava experience: 6 years, Python experience: 2 years.",
+            "partial",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\nDeveloped Python experience: 6 years, Java experience: 5 years.",
+            "full",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\n2020-2024 Java developer; 6 years of Java experience; used Python.",
+            "partial",
+        ),
+        (
+            "Python 5+ years",
+            "PROFESSIONAL EXPERIENCE\nUsed Python; 6 years of Java experience.",
+            "partial",
+        ),
+    ],
+)
+def test_experience_duration_is_attributed_only_to_the_requirement_technology(
+    description: str, resume: str, expected: str
+) -> None:
+    requirement = _single_requirement("Python", description, resume)
+    assert requirement.classification == expected, resume
+
+
+@pytest.mark.parametrize(
+    ("description", "resume", "expected"),
+    [
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18-month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18–month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18—month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18--month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18 - month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React version 18-month project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18 months project.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18 services.",
+            "full",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed React 18.2 in production.",
+            "full",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nWorked with React versions 12 through 19.",
+            "full",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nWorked with React versions 12 through 15.",
+            "partial",
+        ),
+        (
+            "Python 3 or later",
+            "PROFESSIONAL EXPERIENCE\nUsed Python 3.11 in production.",
+            "full",
+        ),
+        (
+            "Python 3 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt Python 6 microservices.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React services in 2024.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React services for 18 months.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nBuilt React services from 2020-2024.",
+            "partial",
+        ),
+        (
+            "React 18 or later",
+            "PROFESSIONAL EXPERIENCE\nProvided React 24/7 support.",
+            "partial",
+        ),
+    ],
+)
+def test_technology_versions_exclude_durations_and_unrelated_numbers(
+    description: str, resume: str, expected: str
+) -> None:
+    skill = "Python" if "Python" in description else "React"
+    requirement = _single_requirement(skill, description, resume)
+    assert requirement.classification == expected, resume
+
+
+@pytest.mark.parametrize(
+    ("skill", "description", "resume", "expected"),
+    [
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nDeveloped Java lambda expressions.",
+            "missing",
+        ),
+        (
+            "GCP",
+            "GCP cloud experience",
+            "PROFESSIONAL EXPERIENCE\nBuilt cloud functions with AWS Lambda.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nBuilt analytics pipelines with Amazon Redshift.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nRan containers on AWS Fargate.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nExposed APIs through Amazon API Gateway.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nSent email with Amazon SES.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nOrchestrated workflows with AWS Step Functions.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nMigrated workloads from AWS to Microsoft Azure.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nStopped using AWS last year.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nUsed Azure services exclusively.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nDeployed workloads using ECS Fargate.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nIntegrated API Gateway and Step Functions.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nIntegrated Amazon SES.",
+            "full",
+        ),
+        (
+            "Azure",
+            "Azure cloud experience",
+            "PROFESSIONAL EXPERIENCE\nMigrated workloads from AWS to Microsoft Azure.",
+            "full",
+        ),
+        (
+            "AWS or Azure",
+            "AWS or Azure",
+            "PROFESSIONAL EXPERIENCE\nBuilt services on Microsoft Azure.",
+            "full",
+        ),
+        (
+            "AWS and Azure",
+            "AWS and Azure",
+            "PROFESSIONAL EXPERIENCE\nBuilt services on Microsoft Azure.",
+            "missing",
+        ),
+        (
+            "Cloud",
+            "AWS cloud experience required",
+            "PROFESSIONAL EXPERIENCE\nBuilt services on Microsoft Azure.",
+            "missing",
+        ),
+        (
+            "Cloud",
+            "AWS or Azure experience",
+            "PROFESSIONAL EXPERIENCE\nBuilt services on Microsoft Azure.",
+            "full",
+        ),
+    ],
+)
+def test_cloud_provider_detection_handles_aliases_migration_and_alternatives(
+    skill: str, description: str, resume: str, expected: str
+) -> None:
+    requirement = _single_requirement(skill, description, resume)
+    assert requirement.classification == expected
+    if expected == "missing":
+        assert requirement.evidence is None
+
+
+@pytest.mark.parametrize(
+    ("skill", "description", "resume", "expected"),
+    [
+        (
+            "Python",
+            "Python development",
+            "PROFESSIONAL EXPERIENCE\nPython, Java are not used.",
+            "missing",
+        ),
+        (
+            "Python",
+            "Python development",
+            "PROFESSIONAL EXPERIENCE\nPython is not only used but required.",
+            "full",
+        ),
+        (
+            "Python",
+            "Python development",
+            "PROFESSIONAL EXPERIENCE\nNo prior AWS experience but I built Python services.",
+            "full",
+        ),
+        (
+            "Python",
+            "Python development",
+            "PROFESSIONAL EXPERIENCE\nJava services, but Python is used.",
+            "full",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nStopped using AWS last year.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nMigrated workloads from AWS to Microsoft Azure.",
+            "missing",
+        ),
+        (
+            "AWS",
+            "AWS cloud experience",
+            "PROFESSIONAL EXPERIENCE\nNo prior AWS experience but I built Python services.",
+            "missing",
+        ),
+    ],
+)
+def test_negation_and_applied_evidence_do_not_leak_across_clauses(
+    skill: str, description: str, resume: str, expected: str
+) -> None:
+    requirement = _single_requirement(skill, description, resume)
+    assert requirement.classification == expected
+
+
+@pytest.mark.parametrize(
+    ("skill", "resume", "expected"),
+    [
+        (
+            "React & Node",
+            "PROFESSIONAL EXPERIENCE\nBuilt production apps using React & Node.",
+            "full",
+        ),
+        (
+            "C/C++",
+            "PROFESSIONAL EXPERIENCE\nBuilt systems using C/C++.",
+            "full",
+        ),
+        (
+            "Python/FastAPI",
+            "PROFESSIONAL EXPERIENCE\nDeveloped Python and FastAPI applications.",
+            "full",
+        ),
+        (
+            "React and Node and TypeScript",
+            "PROFESSIONAL EXPERIENCE\nBuilt production apps using React and Node.",
+            "partial",
+        ),
+        (
+            "React/Node",
+            "PROFESSIONAL EXPERIENCE\nBuilt services with React.",
+            "partial",
+        ),
+        (
+            "React or Node",
+            "PROFESSIONAL EXPERIENCE\nBuilt production apps using React.",
+            "full",
+        ),
+    ],
+)
+def test_compound_requirements_preserve_all_terms_and_and_or_mode(
+    skill: str, resume: str, expected: str
+) -> None:
+    requirement = _single_requirement(skill, skill, resume)
+    assert requirement.classification == expected, (skill, resume)

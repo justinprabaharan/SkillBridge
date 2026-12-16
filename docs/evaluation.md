@@ -16,7 +16,7 @@ The assignment-relevant scenarios map to existing deterministic fixtures. These 
 | Insufficient evidence | retrieval cases `irrelevant-query`, `unsupported-lexical-overlap`, `owner-isolation`; chat abstention and insufficient-evidence metadata cases |
 | Owner/version isolation | retrieval cases `owner-isolation`, `stale-version`; PostgreSQL integration tests (opt-in) |
 
-The 18-case arithmetic set, 10-case golden analysis set, 12-case retrieval set, and 5-case chat contract set therefore cover these scenarios without adding a redundant dataset that would require invented ground truth. A larger human-labelled set for classification accuracy, evidence relevance, and semantic entailment remains future work.
+The 18-case arithmetic set, 10-case golden analysis set, 12-case retrieval set, 5-case chat contract set, and 15-case offline fixed-response contract set therefore cover these scenarios without adding a large ground-truth collection. A larger human-labelled set for classification accuracy, evidence relevance, and semantic entailment remains future work.
 
 ## Synthetic inputs and offline checks
 
@@ -29,6 +29,28 @@ python -m scripts.evaluate_benchmark
 It checks score arithmetic against the fixed expected classifications and the application's scoring function. On 2026-12-03, all 18 arithmetic checks passed; the same 18/18 result was re-verified on 2026-12-14. This result does not measure whether a model identifies requirements correctly or produces accurate evidence or recommendations.
 
 `backend/tests/fixtures/synthetic_five_case_grounding.json` contains five synthetic grounding cases. Offline tests use fixed provider responses to check that evidence resolves to the selected resume's canonical chunks and that unsupported evidence is not treated as proof. These tests validate application behavior, not live model quality.
+
+## Offline fixed-response LLM contract evaluation
+
+`backend/tests/fixtures/offline_llm_eval.json` (`skillbridge-offline-eval-v1`) is a versioned 15-case synthetic dataset with fixed provider responses. It covers direct match, partial match, missing evidence, equivalent cloud terminology (for example Amazon S3 for an AWS requirement), experience-depth shortfall, conflicting/negated evidence, required-vs-preferred weighting, job-specific/unsupported requirements, ungrounded evidence, prompt injection inside document text, grounded chat evidence support, abstention, and explicit/ambiguous/unanalyzed cross-job references.
+
+From `backend`, run:
+
+```text
+python -m scripts.evaluate_offline
+```
+
+The command makes no network or AWS calls (boto3 client/session and socket connections are blocked in `backend/tests/test_evaluate_offline.py`) and prints a concise machine-readable JSON report. On 2026-12-16 the offline result was **15/15 provider-independent cases passed** (37/37 evaluated assertions), with:
+
+- 9/9 classification and 9/9 evidence-provenance matches after deterministic Python refinement of fixed fixture output;
+- 8/8 score matches and 2/2 expected invalid outputs rejected (`unsupported_job_requirement`, `invalid_evidence`);
+- 1/1 abstention check and 2/2 chat contract cases accepted/rejected as expected;
+- 3/3 cross-job contract checks, reported separately as 1/1 successful cross-job answer and 2/2 valid guidance/refusal cases (unanalyzed target and ambiguous multi-reference);
+- current prompt versions (`skillbridge-analysis-v2`, `skillbridge-grounding-v8`) and documented model identifiers recorded without secrets.
+
+The report separates **case totals** from **assertion totals** (some cases contribute more than one classification, provenance, or contract assertion) and lists failed cases under a typed top-level `failure_cases` array with `id`, `kind`, `category`, and `failed_checks`. An empty dataset or an unreadable/unsupported dataset path produces an explicit FAIL report or a clear non-zero diagnostic instead of a traceback.
+
+The report also explicitly separates deterministic provider-independent checks from live model checks (`live_model_checks.executed: false`, `status`/`live_model_quality: not_executed_offline`). No Bedrock or Titan call was made. These synthetic fixed-response checks validate application validation, scoring, grounding, abstention, and routing behavior; they are not a measurement of live model classification accuracy, evidence relevance, recommendation quality, or prompt-injection resistance.
 
 ## Offline golden evaluation
 
@@ -118,4 +140,4 @@ The EOL date is a minimum-date statement, not confirmation that the model has re
 
 ## Current status
 
-The deterministic arithmetic evaluation passes, but it does not establish LLM accuracy. A bounded live pilot on 2026-12-10 verified Nova Lite analysis/chat integration, Titan embeddings, pgvector persistence, hybrid retrieval and abstention on synthetic text. A 2026-12-14 bounded live re-verification recorded a three-case benchmark that reached 3/3 strict checks in two consecutive post-fix runs (after an evaluator taxonomy fix and a targeted prompt rule), a browser capture, and a 4/4 first-try chat reliability verifier after fixing citation-namespace and fenced-JSON issues; see [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md) and [evidence/live-demo/README.md](evidence/live-demo/README.md). None of these historical live runs measure general classification accuracy, semantic evidence relevance, recommendation quality, or prompt-injection resistance; those remain unmeasured pending a larger human-labelled evaluation and independent review.
+The deterministic arithmetic evaluation passes, but it does not establish LLM accuracy. On 2026-12-16 the offline fixed-response evaluation passed 15/15 cases (37/37 assertions), including separated cross-job answer (1/1) and guidance/refusal (2/2) checks, with no live Bedrock/Titan calls. Historical live synthetic-pilot evidence below was not re-run in that pass. A bounded live pilot on 2026-12-10 verified Nova Lite analysis/chat integration, Titan embeddings, pgvector persistence, hybrid retrieval and abstention on synthetic text. A 2026-12-14 bounded live re-verification recorded a three-case benchmark that reached 3/3 strict checks in two consecutive post-fix runs (after an evaluator taxonomy fix and a targeted prompt rule), a browser capture, and a 4/4 first-try chat reliability verifier after fixing citation-namespace and fenced-JSON issues; see [LIVE_RELIABILITY_REMEDIATION.md](LIVE_RELIABILITY_REMEDIATION.md) and [evidence/live-demo/README.md](evidence/live-demo/README.md). None of these historical live runs or the offline fixtures measure general classification accuracy, semantic evidence relevance, recommendation quality, or prompt-injection resistance; those remain unmeasured pending a larger human-labelled evaluation and independent review.

@@ -1,5 +1,4 @@
 import logging
-import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -35,8 +34,8 @@ from .analysis_state import (
 )
 from .auth import build_oidc_verifier
 from .catalog import DocumentCatalog, PostgreSQLDocumentCatalog, build_document_catalog
-from .chat import ChatOutputError, ChatService
-from .completeness import augment_retrieval
+from .chat import ChatService
+from .chat_flow import ChatFlowError, ChatFlowService
 from .config import get_settings, validate_production_settings
 from .embedding_service import (
     EmbeddingInputError,
@@ -55,13 +54,13 @@ from .models import (
     DevelopmentSuggestion,
     Document,
     DocumentType,
-    Evidence,
     EvidenceReference,
     IndexingStatus,
     ModelAnalysis,
     RequirementAssessment,
 )
 from .providers import (
+    LLMProvider,
     MockProvider,
     ProviderError,
     build_provider,
@@ -72,7 +71,7 @@ from .persistence import (
     PostgreSQLPersistenceRepository,
     content_fingerprint,
 )
-from .preview import lexical_preview, preview_answer
+from .preview import lexical_preview
 from .ratelimit import (
     RateLimiter,
     RateLimiterUnavailable,
@@ -80,14 +79,11 @@ from .ratelimit import (
     build_rate_limiter,
 )
 from .retrieval import (
-    INSUFFICIENT_EVIDENCE_ANSWER,
-    UNCERTAIN_RELEVANCE_ANSWER,
     HybridRetriever,
     LexicalRetriever,
     RetrievalUnavailableError,
     Retriever,
     VectorCatalog,
-    finalize_retrieval_summary,
 )
 from .security import (
     SECURITY_HEADERS,
@@ -357,12 +353,29 @@ def rate_limit(category: str):
 enforce_rate_limit = rate_limit("default")
 
 
-def get_chat_service() -> ChatService:
+def get_provider() -> LLMProvider:
+    # Read the module global at request time so tests can replace ``api.provider``.
+    return provider
+
+
+def get_chat_service(
+    provider: LLMProvider = Depends(get_provider),
+) -> ChatService:
     return ChatService(provider, repair_enabled=settings.llm_repair_enabled)
 
 
 def get_application_state(request: Request) -> ApplicationState:
     return request.app.state.runtime
+
+
+def get_chat_flow_service(
+    catalog: DocumentCatalog = Depends(get_catalog),
+    retriever: Retriever = Depends(get_retriever),
+    provider: LLMProvider = Depends(get_provider),
+    chat_service: ChatService = Depends(get_chat_service),
+    state: ApplicationState = Depends(get_application_state),
+) -> ChatFlowService:
+    return ChatFlowService(catalog, state, retriever, provider, chat_service)
 
 
 def _document_version_snapshot(
@@ -814,154 +827,12 @@ def analyze_job(
 def chat(
     request: ChatRequest,
     owner_id: str = Depends(get_current_owner_id),
-    catalog: DocumentCatalog = Depends(get_catalog),
-    retriever: Retriever = Depends(get_retriever),
-    chat_service: ChatService = Depends(get_chat_service),
-    state: ApplicationState = Depends(get_application_state),
+    flow: ChatFlowService = Depends(get_chat_flow_service),
 ) -> ChatResponse:
-    analysis = request.analysis.model_dump(mode="json")
-    with state.lock:
-        resume = catalog.get_document(owner_id, request.resume_id)
-        if not resume or resume.document_type != DocumentType.RESUME:
-            raise HTTPException(status_code=404, detail="Resume document not found.")
-        job = catalog.get_document(owner_id, request.job_id)
-        if not job or job.document_type != DocumentType.JOB:
-            raise HTTPException(status_code=404, detail="Job document not found.")
-        stored = state.get_analysis(owner_id, request.resume_id, request.job_id)
-        if (
-            not request.analysis.generation_id
-            or request.analysis.resume_id != request.resume_id
-            or request.analysis.job_id != request.job_id
-            or stored is None
-            or dict(stored.payload) != analysis
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Analysis does not match the selected documents. Analyze the selected job again.",
-            )
-        resume_version: DocumentVersionSnapshot = (
-            stored.resume_version_id,
-            stored.resume_revision,
-        )
-        job_version: DocumentVersionSnapshot = (
-            stored.job_version_id,
-            stored.job_revision,
-        )
-        if not (
-            _unchanged(catalog, state, owner_id, resume, resume_version)
-            and _unchanged(catalog, state, owner_id, job, job_version)
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Analysis does not match the selected documents. Analyze the selected job again.",
-            )
-        other_jobs = [
-            document for document in catalog.list_documents(owner_id)
-            if document.document_type == DocumentType.JOB
-            and document.id != job.id
-        ]
-        question_folded = request.question.casefold()
-        named_other_job = any(
-            document.filename.casefold() in question_folded
-            for document in other_jobs
-            if document.filename
-        )
-        asks_to_switch_jobs = bool(re.search(
-            r"\b(?:other|another|different|second)\s+"
-            r"(?:uploaded\s+)?(?:job|role|description)\b",
-            request.question,
-            re.IGNORECASE,
-        ))
-        if other_jobs and (named_other_job or asks_to_switch_jobs):
-            return ChatResponse(
-                answer=(
-                    f"This analysis is bound to {job.filename}. To compare another uploaded "
-                    "job description, select it and run a new analysis first; I will not "
-                    "switch documents implicitly."
-                ),
-                evidence=[],
-            )
-    retrieval = retriever.retrieve(
-        request.question, owner_id=owner_id, documents=(resume, job), top_k=3
-    )
-    chunks, source_search = augment_retrieval(
-        request.question,
-        request.analysis,
-        resume,
-        job,
-        retrieval.chunks,
-        per_document_limit=3,
-    )
-    documents_by_id = {resume.id: resume, job.id: job}
-    result = [(documents_by_id[chunk.document_id], chunk) for chunk in chunks]
-    evidence = [
-        Evidence(
-            chunk_id=chunk.id,
-            document_id=chunk.document_id,
-            filename=document.filename,
-            page_number=chunk.page_number,
-            section=chunk.section,
-            section_type=chunk.section_type,
-            quote=chunk.text,
-            source=(
-                f"{document.document_type.value}: {document.filename[:255]}"
-                f"{'...' if len(document.filename) > 255 else ''} "
-                f"({f'page {chunk.page_number}' if chunk.page_number else 'document'}"
-                f"{f', section {chunk.section}' if chunk.section else ''}, chunk {chunk.id})"
-            ),
-        )
-        for document, chunk in result
-    ]
-    # The summary must describe the final, focus-filtered and augmented evidence,
-    # not the retriever's pre-filter candidate set.
-    summary = finalize_retrieval_summary(
-        retrieval.summary, final_evidence_count=len(evidence)
-    )
-    cited_chunk_ids: list[str] = []
-    if summary is not None and summary.insufficient_evidence:
-        answer = INSUFFICIENT_EVIDENCE_ANSWER
-    elif summary is not None and summary.relevance_status == "uncertain":
-        answer = UNCERTAIN_RELEVANCE_ANSWER
-    elif isinstance(provider, MockProvider):
-        answer = preview_answer(request.analysis)
-    elif not evidence:
-        answer = (
-            "No relevant excerpts were found in the selected documents. "
-            "This lexical search may miss evidence; missing matches do not prove a skill is absent."
-            if request.analysis.mode == "mock"
-            else INSUFFICIENT_EVIDENCE_ANSWER
-        )
-    else:
-        try:
-            generated = chat_service.answer(
-                request, resume, job, evidence, source_search
-            )
-            answer = generated.text
-            cited_chunk_ids = list(generated.cited_chunk_ids)
-        except ProviderError:
-            logger.error("Chat provider failed.")
-            raise HTTPException(status_code=502, detail="Chat provider failed. Check the provider configuration and retry.") from None
-        except ChatOutputError:
-            logger.error("Chat provider returned invalid structured output.")
-            raise HTTPException(
-                status_code=502,
-                detail="Chat provider returned invalid output.",
-            ) from None
-    with state.lock:
-        current = state.get_analysis(owner_id, request.resume_id, request.job_id)
-        if (
-            not _unchanged(catalog, state, owner_id, resume, resume_version)
-            or not _unchanged(catalog, state, owner_id, job, job_version)
-            or current is None
-            or dict(current.payload) != analysis
-        ):
-            raise HTTPException(status_code=409, detail="Documents or analysis changed during chat. Analyze the selected job again.")
-    return ChatResponse(
-        answer=answer,
-        evidence=evidence,
-        retrieval=summary,
-        cited_chunk_ids=cited_chunk_ids,
-    )
+    try:
+        return flow.answer(request, owner_id)
+    except ChatFlowError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
 
 
 async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
