@@ -93,6 +93,40 @@ Offline checks exercise fixed fixtures and make no Bedrock/Titan calls. Optional
 - **What the report separates:** deterministic provider-independent checks (prompt version/identifiers, classification refinements, score, evidence provenance, validation rejection of unsupported/ungrounded output, abstention, cross-job routing) and `live_model_checks.status = "not_executed_offline"` / `live_model_quality = "not_executed_offline"`. Cross-job results distinguish successful answers from valid guidance/refusal, case totals are reported separately from assertion totals, and failures appear in a typed top-level `failure_cases` array. No Bedrock/Titan request is made.
 - **Existing deterministic checks:** `evaluate_benchmark` arithmetic/fake-mode golden cases, `evaluate_retrieval`, and `evaluate_chat` remain available. Historical bounded live Bedrock/Titan runs on synthetic text are dated evidence in [docs/evaluation.md](docs/evaluation.md), not measurements of general model accuracy, semantic entailment, or production readiness. Do not read synthetic fixture agreement as live model accuracy.
 
+## Engineering Reflections
+
+### How I used AI development tools
+
+I used ChatGPT and Claude Code primarily for technical reasoning, architectural discussions, and exploring implementation approaches. I used GitHub Copilot to assist with coding tasks.
+
+I treated AI-generated suggestions as inputs to evaluate rather than decisions to accept automatically. I considered the proposed approaches against the project's requirements, implementation complexity, deployment costs, and overall engineering goals.
+
+### Key engineering decisions
+
+One important decision was choosing Amazon Bedrock for LLM integration and a hybrid retrieval approach instead of relying on a single search method.
+
+My reasoning was that relying on only one retrieval strategy could miss relevant information or produce weaker matches between resume content and job requirements. Combining lexical and semantic retrieval offered a way to improve the chances of finding relevant evidence.
+
+I also made a conscious decision to keep development and testing cost-conscious. When an AI-assisted architecture recommendation introduced a more complex production infrastructure with potentially substantial deployment costs, I chose a local Docker-based development and testing approach instead. This allowed me to concentrate on improving the application's functionality and engineering quality without introducing unnecessary infrastructure costs during development.
+
+### Most challenging engineering problem
+
+One of the most challenging problems was distinguishing genuine experience from superficial keyword matches.
+
+For example, a resume might mention a technology in a project description, skills list, or general context without demonstrating that the candidate actually used it professionally. A simple word match could incorrectly interpret that mention as positive evidence.
+
+I wanted the application to consider the context of the resume evidence rather than treating every matching keyword as proof of experience. This influenced my focus on retrieval quality, evidence grounding, and validation of AI-generated assessments.
+
+### What I would do differently
+
+If I were rebuilding SkillBridge, I would focus on three improvements:
+
+1. **User experience:** Spend more time exploring how assessment results, retrieval evidence, reranking outcomes, and deterministic scores are presented to users. The explanation of a result is as important as the score itself.
+2. **Prompt evaluation:** Establish a broader and more systematic prompt evaluation process earlier, using diverse examples and edge cases to identify weaknesses in generated responses.
+3. **Output quality:** Invest more time in refining the quality, consistency, and usefulness of the generated assessments, while ensuring that conclusions remain supported by the available evidence.
+
+These are areas I would continue improving before considering the application production-ready.
+
 ## What I'd do differently
 
 - **Build a human-labelled evaluation set earlier** instead of enriching fixtures and classification heuristics around a small demo set. Contract fixtures are useful, but they are not model-quality evidence.
